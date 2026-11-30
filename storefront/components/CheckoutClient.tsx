@@ -1,15 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Crumbs from "./Crumbs";
 import { Money } from "./Money";
-import { useCart, FREE_DELIVERY_AT, DELIVERY_FEE } from "@/lib/cart";
+import { useCart } from "@/lib/cart";
 import { countryForPhone } from "@/lib/currency";
 import { useCurrency } from "@/lib/currency";
-import { externalId, formatMoney, priceFor, needsVariantSelection, type Currency } from "@/lib/products";
+import { externalId, formatMoney, needsVariantSelection, type Currency } from "@/lib/products";
 import { useCatalog } from "@/lib/catalogClient";
-import { buildOnlineOrder, measurementsToNote, submitOnlineOrder } from "@/lib/hub";
+import { buildOnlineOrder, measurementsToNote, previewOnlineOrder, submitOnlineOrder, type CheckoutQuote } from "@/lib/hub";
 import { saveOrder } from "@/lib/orders";
 import { cartToken, rotateCartToken, postInterest } from "@/lib/interest";
 import { claimCheckout, clearCheckoutClaim } from "@/lib/checkoutGuard";
@@ -27,7 +27,7 @@ const INTL_COUNTRIES = [
 ] as const;
 
 export default function CheckoutClient() {
-  const { items, subtotal, totals, clear, hydrated, generation } = useCart();
+  const { items, totals, clear, hydrated, generation } = useCart();
   const { setCurrency } = useCurrency();
   const { bySlug } = useCatalog();
   const router = useRouter();
@@ -44,6 +44,7 @@ export default function CheckoutClient() {
   const [pay, setPay] = useState<Pay>("mpesa");
   const [submitting, setSubmitting] = useState(false);
   const [orderError, setOrderError] = useState("");
+  const [review, setReview] = useState<{ signature: string; quote: CheckoutQuote } | null>(null);
 
   // ── The hub's currency rule, read from the phone number ──────────────
   // +254 / 07xx / 01xx → Kenya → KES; other international prefix → USD.
@@ -63,13 +64,18 @@ export default function CheckoutClient() {
 
   const sub = totals[currency];
   const unavailable = sub === undefined || items.some((i) => { const product = bySlug(i.slug); return !product || needsVariantSelection(product); });
-  const deliveryFee = useMemo(() => {
-    if (delivery === "pickup") return 0;
-    if (!isKE) return 0; // international shipping quoted after order
-    return subtotal >= FREE_DELIVERY_AT ? 0 : DELIVERY_FEE;
-  }, [delivery, isKE, subtotal]);
-  const total = (sub ?? 0) + deliveryFee;
   const hasMto = items.some((i) => i.measurements);
+  const draft = buildOnlineOrder(items, {
+    currency, countryCode, firstName, lastName, phone, email: email || undefined, church,
+    deliveryMethod: delivery, paymentMethod: pay,
+    address: delivery === "delivery" ? address : undefined,
+    city: delivery === "delivery" ? (isKE ? county : undefined) : undefined,
+    resolve: bySlug,
+  });
+  // Any cart or form edit invalidates the reviewed quote. The server also
+  // checks the token and current prices before accepting the order.
+  const signature = JSON.stringify(draft);
+  const quote = review?.signature === signature ? review.quote : null;
 
   // GA4 funnel: one begin_checkout per visit to a checkout that has items.
   const begun = useRef(false);
@@ -78,14 +84,24 @@ export default function CheckoutClient() {
     begun.current = true;
     track("begin_checkout", {
       currency,
-      value: total,
+      value: sub ?? 0,
       items: items.map((i) => ({ item_id: externalId(i.slug), quantity: i.qty, item_variant: i.size })),
     });
-  }, [hydrated, items, currency, total]);
+  }, [hydrated, items, currency, sub]);
 
   const placeOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (unavailable || submitting) return;
+    if (!quote) {
+      setSubmitting(true);
+      setOrderError("");
+      try {
+        const quoted = await previewOnlineOrder(draft);
+        if (!quoted) { setOrderError("We could not prepare an up-to-date price. Please try again or contact us."); return; }
+        setReview({signature, quote: quoted});
+      } finally { setSubmitting(false); }
+      return;
+    }
     if (!navigator.locks) {
       setOrderError("This browser cannot safely coordinate checkout. Please contact us to place your order.");
       return;
@@ -106,18 +122,14 @@ export default function CheckoutClient() {
       return;
     }
     setOrderError("");
-    const draft = buildOnlineOrder(items, {
-      currency, countryCode, firstName, lastName, phone, email: email || undefined, church,
-      deliveryMethod: delivery, paymentMethod: pay,
-      address: delivery === "delivery" ? address : undefined,
-      city: delivery === "delivery" ? (isKE ? county : undefined) : undefined,
-      resolve: bySlug,
-    });
-    const live = await submitOnlineOrder(draft, requestId);
+    const live = await submitOnlineOrder(draft, requestId, quote.token);
     if (live.status !== "confirmed") {
-      if (live.status === "rejected") {
+      if (live.status === "rejected" || live.status === "price_changed") {
         clearCheckoutClaim(localStorage);
-        setOrderError("Your order was not accepted. Please check the details or contact us for help.");
+        if (live.status === "price_changed") {
+          setReview(null);
+          setOrderError("The price or quote changed. Please review a new quote before placing your order.");
+        } else setOrderError("Your order was not accepted. Please check the details or contact us for help.");
       } else {
         setOrderError("We could not confirm whether your order was placed. Please contact us before trying again to avoid a duplicate.");
       }
@@ -128,14 +140,14 @@ export default function CheckoutClient() {
       transaction_id: ref,
       currency: live.currency,
       value: live.total,
-      shipping: deliveryFee,
+      shipping: 0,
       payment_type: pay,
-      items: items.map((i) => {
+      items: items.map((i, index) => {
         const pr = bySlug(i.slug);
         return {
           item_id: externalId(i.slug),
           item_name: pr?.name,
-          price: pr ? (priceFor(pr, currency) ?? 0) : undefined,
+          price: quote.lines[index].effective,
           quantity: i.qty,
           item_variant: i.size,
         };
@@ -146,19 +158,19 @@ export default function CheckoutClient() {
       placedAt: new Date().toISOString(),
       currency: live.currency,
       summaryOnly: true,
-      items: items.map((i) => {
+      items: items.map((i, index) => {
         const pr = bySlug(i.slug);
         return {
           slug: i.slug,
           name: pr?.name ?? i.slug,
           qty: i.qty,
-          unit: pr ? (priceFor(pr, currency) ?? 0) : 0,
+          unit: quote.lines[index].effective,
           measurements: i.measurements,
           size: i.size,
         };
       }),
-      subtotal: sub ?? 0,
-      delivery: deliveryFee,
+      subtotal: quote.subtotal,
+      delivery: 0,
       total: live.total,
       paymentMethod: pay,
       deliveryMethod: delivery,
@@ -213,6 +225,7 @@ export default function CheckoutClient() {
     <main className="wrap">
       <Crumbs items={[{ label: "Home", href: "/" }, { label: "Cart" }, { label: "Checkout" }]} />
       <form className="checkout" onSubmit={placeOrder}>
+        <fieldset disabled={submitting} style={{ border: 0, padding: 0, margin: 0, display: "contents" }}>
         <div className="co-form">
           <h2 className="serif">Your details.</h2>
           <div className="f-row2">
@@ -285,7 +298,7 @@ export default function CheckoutClient() {
             <label className={`paycard ${pay === "card" ? "active" : ""}`}>
               <input type="radio" name="pay" checked={pay === "card"} onChange={() => setPay("card")} />
               <span><b>Card {!isKE && <em className="reco">USD</em>}</b>
-                <span>Visa or Mastercard — secure checkout{!isKE && " billed in US dollars"}.</span></span>
+                <span>Visa or Mastercard — secure checkout.</span></span>
             </label>
             {isKE && (
               <label className={`paycard ${pay === "cash_on_delivery" ? "active" : ""}`}>
@@ -295,11 +308,11 @@ export default function CheckoutClient() {
             )}
           </div>
           <button className="pill pill-gold co-place" type="submit" disabled={unavailable || submitting}>
-            {submitting ? "Submitting…" : unavailable ? "Price unavailable" : `Place order · ${formatMoney(total, currency)}`}
+            {submitting ? "Please wait…" : unavailable ? "Price unavailable" : quote ? `Place order · ${formatMoney(quote.total, quote.currency)}` : "Review current price"}
           </button>
           {orderError && <p role="alert">{orderError}</p>}
           <p className="muted-cap" style={{ marginTop: 12 }}>
-            Prices shown are estimates until the order is confirmed. {unavailable && "An item needs a variant selection or a current price. Please update your cart or contact us. "}
+            {quote ? "Review the current prices and total before placing your order. " : "Prices shown are estimates. Review the current price before placing your order. "}{unavailable && "An item needs a variant selection or a current price. Please update your cart or contact us. "}
             {hasMto && "Made-to-order items are sewn after payment confirmation. "}
             Parish accounts &amp; quantity quotes: call {SITE.phone}.
           </p>
@@ -307,18 +320,20 @@ export default function CheckoutClient() {
 
         <aside className="co-summary">
           <h3>Order summary</h3>
-          {items.map((i) => {
+          {items.map((i, index) => {
             const p = bySlug(i.slug);
             if (!p) return null;
             return (
               <div key={i.key}>
                 <div className="co-item">
                   <span className="im"><img src={p.img} alt="" /><i>{i.qty}</i></span>
-                  <span className="minw0"><b>{p.name}</b>
+                  <span className="minw0"><b>{quote ? quote.lines[index].productName : p.name}</b>
+                    {quote?.lines[index].variantName && <span className="muted-cap">{quote.lines[index].variantName}</span>}
+                    {quote?.lines[index].sku && <span className="muted-cap">SKU {quote.lines[index].sku}</span>}
                     {i.measurements && <span className="muted-cap">✂ Made to order</span>}
                     {i.size && <span className="muted-cap">Size {i.size} · ready-made</span>}
                   </span>
-                  <span><Money prices={p.prices} kes={p.price} usd={p.priceUsd} quantity={i.qty} /></span>
+                  <span>{quote ? formatMoney(quote.lines[index].total, quote.currency) : <Money prices={p.prices} kes={p.price} usd={p.priceUsd} quantity={i.qty} />}</span>
                 </div>
                 {i.measurements && (
                   <div className="co-meas">{measurementsToNote(i.measurements)}</div>
@@ -326,18 +341,18 @@ export default function CheckoutClient() {
               </div>
             );
           })}
-          <div className="co-line"><span>Subtotal</span><span>{sub === undefined ? "Price unavailable" : formatMoney(sub, currency)}</span></div>
-          <div className="co-line"><span>Delivery</span>
-            <span>{delivery === "pickup" ? "Free (pickup)" : !isKE ? "Quoted after order" : deliveryFee === 0 ? "Free" : formatMoney(deliveryFee, "KES")}</span></div>
-          <div className="co-line co-total"><span>Total</span><span>{unavailable ? "Price unavailable" : formatMoney(total, currency)}</span></div>
-          <p className="muted-cap" style={{ marginTop: 12 }}>
-            {isKE
-              ? deliveryFee === 0 && delivery === "delivery"
-                ? "✓ Free Nairobi CBD delivery unlocked."
-                : `Free Nairobi CBD delivery on orders above ${formatMoney(FREE_DELIVERY_AT, "KES")}.`
-              : "International order — billed in USD, shipping confirmed before dispatch."}
-          </p>
+          {quote ? <>
+            <div className="co-line"><span>Tax included in total</span><span>{formatMoney(quote.tax, quote.currency)}</span></div>
+            <div className="co-line"><span>Delivery</span><span>{quote.shippingNote}</span></div>
+            <div className="co-line co-total"><span>Total now</span><span>{formatMoney(quote.total, quote.currency)}</span></div>
+            <p className="muted-cap" style={{ marginTop: 12 }}>Review this quote before placing your order. Delivery charges, if any, will be confirmed separately.</p>
+          </> : <>
+            <div className="co-line"><span>Estimated subtotal</span><span>{sub === undefined ? "Price unavailable" : formatMoney(sub, currency)}</span></div>
+            <div className="co-line"><span>Delivery</span><span>Confirmed after review</span></div>
+            <p className="muted-cap" style={{ marginTop: 12 }}>Select “Review current price” to see the server-confirmed total.</p>
+          </>}
         </aside>
+        </fieldset>
       </form>
     </main>
   );

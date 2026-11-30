@@ -162,3 +162,56 @@ test('a variant currency row cannot supply a missing parent product price', asyn
   assert.equal(priceFor(item,'KES'),1000);
   assert.equal(priceFor(item,'USD'),undefined);
 });
+
+test('quote preview is read-only, uses the exact final draft and fails closed on malformed totals', async () => {
+  const {previewOnlineOrder} = require('../lib/hub.ts');
+  const draft = {country_code:'KE',customer:{first_name:'A',last_name:'B',phone:'1'},checkout:{delivery_method:'pickup',payment_method:'card'},items:[{slug:'collar',variant_id:11,quantity:2}]};
+  const quote = {currency_code:'KES',lines:[{slug:'collar',product_id:1,product_name:'Collar',variant_name:'8 inch',sku:'A-8',variant_id:11,quantity:2,regular_unit_price:1000,effective_unit_price:900,tax_amount:0,total_price:1800}],subtotal:2000,discount_amount:200,tax_amount:0,total_amount:1800,prices_include_tax:true,shipping_amount:0,shipping_fee_note:'Shipping confirmed later',expires_at:'2099-01-01T00:00:00Z'};
+  let sent;
+  global.fetch = async (_url,opts) => { sent = JSON.parse(opts.body); return {ok:true,json:async()=>({quote,quote_token:'opaque-signed-quote'})}; };
+  const result = await previewOnlineOrder(draft);
+  assert.equal(sent.preview,true);
+  assert.equal(sent.client_request_id,undefined);
+  assert.equal(result.total,1800);
+  assert.equal(result.lines[0].effective,900);
+  assert.equal(result.token,'opaque-signed-quote');
+  for (const bad of [null, '', 'NaN', -1]) {
+    global.fetch = async () => ({ok:true,json:async()=>({quote:{...quote,total_amount:bad},quote_token:'q'})});
+    assert.equal(await previewOnlineOrder(draft),null);
+  }
+  global.fetch = async () => ({ok:true,json:async()=>({quote:{...quote,lines:[{...quote.lines[0],variant_id:12}]},quote_token:'q'})});
+  assert.equal(await previewOnlineOrder(draft),null);
+  global.fetch = async () => { throw Error('offline'); };
+  assert.equal(await previewOnlineOrder(draft),null);
+});
+
+test('submission binds reviewed quote and reports price change without inventing an order', async () => {
+  const draft = {country_code:'KE',customer:{first_name:'A',last_name:'B',phone:'1'},checkout:{delivery_method:'pickup',payment_method:'card'},items:[{slug:'collar',variant_id:11,quantity:2}]};
+  global.fetch = async (_url,opts) => {
+    const sent = JSON.parse(opts.body);
+    assert.equal(sent.quote_token,'opaque-signed-quote');
+    assert.equal(sent.client_request_id,'attempt-1');
+    assert.equal(sent.preview,undefined);
+    return {ok:false,status:422,json:async()=>({code:'PRICE_CHANGED'})};
+  };
+  assert.deepEqual(await submitOnlineOrder(draft,'attempt-1','opaque-signed-quote'),{status:'price_changed'});
+  global.fetch = async () => { throw Error('response lost'); };
+  assert.deepEqual(await submitOnlineOrder(draft,'attempt-1','opaque-signed-quote'),{status:'unknown'});
+});
+
+test('quote refuses missing authoritative product identity', async () => {
+  const {previewOnlineOrder} = require('../lib/hub.ts');
+  const draft = {country_code:'KE',customer:{first_name:'A',last_name:'B',phone:'1'},checkout:{delivery_method:'pickup',payment_method:'card'},items:[{slug:'collar',variant_id:11,quantity:2}]};
+  const line = {slug:'collar',product_id:1,product_name:'Collar',variant_name:'8 inch',sku:'A-8',variant_id:11,quantity:2,regular_unit_price:1000,effective_unit_price:900,tax_amount:0,total_price:1800};
+  const quote = {currency_code:'KES',lines:[line],subtotal:2000,discount_amount:200,tax_amount:0,total_amount:1800,prices_include_tax:true,shipping_amount:0,shipping_fee_note:null,expires_at:'2099-01-01T00:00:00Z'};
+  for (const bad of [{product_id:null},{product_name:''},{variant_name:undefined}]) {
+    global.fetch=async()=>({ok:true,json:async()=>({quote:{...quote,lines:[{...line,...bad}]},quote_token:'q'})});
+    assert.equal(await previewOnlineOrder(draft),null);
+  }
+  global.fetch=async()=>({ok:true,json:async()=>({quote,quote_token:'q'})});
+  const result=await previewOnlineOrder(draft);
+  assert.equal(result.lines[0].productName,'Collar');
+  assert.equal(result.lines[0].variantName,'8 inch');
+  assert.equal(result.lines[0].sku,'A-8');
+  assert.equal(result.shippingNote,'Pickup');
+});

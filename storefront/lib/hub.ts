@@ -124,12 +124,11 @@ export function buildOnlineOrder(
 export type OrderSubmission =
   | { status: "confirmed"; orderNumber: string; total: number; currency: Currency; paymentLink?: string; paymentToken?: string }
   | { status: "rejected" }
+  | { status: "price_changed" }
   | { status: "unknown" };
-export async function submitOnlineOrder(draft: OnlineOrderDraft, requestId: string): Promise<OrderSubmission> {
-  if (!HUB) return { status: "rejected" };
-  try {
-    const body = {
-      client_request_id: requestId,
+
+function orderPayload(draft: OnlineOrderDraft) {
+    return {
       country_code: draft.country_code,
       customer: {
         first_name: draft.customer.first_name,
@@ -153,12 +152,68 @@ export async function submitOnlineOrder(draft: OnlineOrderDraft, requestId: stri
         size: i.size,
       })),
     };
+}
+
+export interface CheckoutQuote {
+  currency: Currency;
+  lines: Array<{ slug: string; productName: string; variantName: string | null; sku: string | null; quantity: number; regular: number; effective: number; tax: number; total: number }>;
+  subtotal: number;
+  discount: number;
+  tax: number;
+  total: number;
+  pricesIncludeTax: boolean;
+  shippingNote: string;
+  expiresAt: string;
+  token: string;
+}
+
+function nonnegativeMoney(value: unknown): number | null {
+  if (value === null || value === undefined || typeof value === "boolean" || (typeof value === "string" && !value.trim())) return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+/** A quote is read-only. Never show or submit a malformed or incomplete quote. */
+export async function previewOnlineOrder(draft: OnlineOrderDraft): Promise<CheckoutQuote | null> {
+  if (!HUB) return null;
+  try {
+    const r = await fetch(`${HUB}/storefront/orders`, {
+      method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
+      cache: "no-store", body: JSON.stringify({ ...orderPayload(draft), preview: true }),
+    });
+    if (!r.ok) return null;
+    const data = await r.json();
+    const q = data.quote;
+    if (!q || !["KES", "USD", "ZMW"].includes(q.currency_code) || typeof data.quote_token !== "string" || !data.quote_token || typeof q.expires_at !== "string" || !Number.isFinite(Date.parse(q.expires_at)) || !Array.isArray(q.lines) || q.lines.length !== draft.items.length || typeof q.prices_include_tax !== "boolean" || (q.shipping_fee_note !== null && typeof q.shipping_fee_note !== "string")) return null;
+    const subtotal = nonnegativeMoney(q.subtotal), discount = nonnegativeMoney(q.discount_amount), tax = nonnegativeMoney(q.tax_amount), total = nonnegativeMoney(q.total_amount);
+    if (subtotal === null || discount === null || tax === null || total === null || nonnegativeMoney(q.shipping_amount) !== 0) return null;
+    const lines: CheckoutQuote["lines"] = [];
+    for (let i = 0; i < q.lines.length; i++) {
+      const row = q.lines[i], item = draft.items[i];
+      const regular = nonnegativeMoney(row?.regular_unit_price), effective = nonnegativeMoney(row?.effective_unit_price), lineTax = nonnegativeMoney(row?.tax_amount), lineTotal = nonnegativeMoney(row?.total_price);
+      if (!row || row.slug !== item.slug || Number(row.quantity) !== item.quantity || (row.variant_id ?? null) !== (item.variant_id ?? null) || !Number.isInteger(row.product_id) || row.product_id <= 0 || typeof row.product_name !== "string" || !row.product_name.trim() || (row.variant_name !== null && typeof row.variant_name !== "string") || (row.sku !== null && typeof row.sku !== "string") || regular === null || effective === null || lineTax === null || lineTotal === null) return null;
+      lines.push({slug: row.slug, productName: row.product_name, variantName: row.variant_name, sku: row.sku, quantity: item.quantity, regular, effective, tax: lineTax, total: lineTotal});
+    }
+    return {currency:q.currency_code, lines, subtotal, discount, tax, total, pricesIncludeTax:q.prices_include_tax, shippingNote:q.shipping_fee_note ?? "Pickup", expiresAt:q.expires_at, token:data.quote_token};
+  } catch { return null; }
+}
+
+export async function submitOnlineOrder(draft: OnlineOrderDraft, requestId: string, quoteToken?: string): Promise<OrderSubmission> {
+  if (!HUB) return { status: "rejected" };
+  try {
+    const body = { ...orderPayload(draft), client_request_id: requestId, ...(quoteToken ? { quote_token: quoteToken } : {}) };
     const r = await fetch(`${HUB}/storefront/orders`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(body),
     });
-    if (!r.ok) return { status: r.status >= 400 && r.status < 500 && ![408, 409, 429].includes(r.status) ? "rejected" : "unknown" };
+    if (!r.ok) {
+      if (r.status === 422 && quoteToken) {
+        const data = await r.json().catch(() => null);
+        if (data?.code === "PRICE_CHANGED") return { status: "price_changed" };
+      }
+      return { status: r.status >= 400 && r.status < 500 && ![408, 409, 429].includes(r.status) ? "rejected" : "unknown" };
+    }
     const data = await r.json();
     const rawTotal = data.order?.total_amount;
     const total = Number(rawTotal);
