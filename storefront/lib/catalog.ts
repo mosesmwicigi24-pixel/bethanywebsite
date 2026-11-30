@@ -27,13 +27,16 @@ const PLACEHOLDER = "/brand/placeholder.svg";
 const MAX_PAGES = 20;
 
 interface HubPrice { currency_code: string; regular_price: string; sale_price: string | null; effective_price?: string | number | null; product_variant_id: number | null }
+// Laravel collections with gaps in their numeric keys can arrive as JSON
+// objects. Treat only numeric-keyed, well-formed entries as price rows.
+type HubPriceCollection = HubPrice[] | Record<string, HubPrice> | null;
 interface HubImage { image_url: string; is_primary?: boolean; sort_order?: number }
 interface HubTranslation { language_code: string; name: string; short_description?: string | null }
 interface HubCategory { name_en?: string | null; slug?: string | null; show_in_storefront?: boolean }
 interface HubProduct {
   id: number; slug: string; sku: string; product_type: string; status: string;
   is_producible: boolean; is_featured?: boolean; measurements?: Measurement[] | null;
-  category?: HubCategory | null; images?: HubImage[]; translations?: HubTranslation[]; prices?: HubPrice[];
+  category?: HubCategory | null; images?: HubImage[]; translations?: HubTranslation[]; prices?: HubPriceCollection;
   in_stock?: boolean; available_qty?: number; updated_at?: string; created_at?: string;
   /** hub: products.aliases JSON — synonyms/Swahili/misspellings for search + Neema */
   aliases?: string[] | null;
@@ -49,7 +52,7 @@ interface HubProduct {
 interface HubVariant {
   id: number; product_id: number; sku: string; variant_name: string;
   attributes?: Record<string, string>; is_active: boolean; is_default?: boolean;
-  prices?: HubPrice[]; images?: HubImage[];
+  prices?: HubPriceCollection; images?: HubImage[];
 }
 
 async function hubGet<T>(path: string): Promise<T | null> {
@@ -65,21 +68,36 @@ async function hubGet<T>(path: string): Promise<T | null> {
 
 // Hub supplies the checkout-resolved, sale-window-aware amount. A missing
 // effective value is not safe to reconstruct using the storefront's clock.
-const priceOf = (rows: HubPrice[] | undefined, code: string): number | undefined => {
-  const row = rows?.find((p) => p.currency_code === code);
-  if (row?.effective_price === undefined || row.effective_price === null) return undefined;
-  const value = Number(row.effective_price);
-  const regular = Number(row.regular_price);
-  return Number.isFinite(regular) && regular > 0 && Number.isFinite(value) && value >= 0 && value <= regular ? value : undefined;
+function priceRows(rows: HubPriceCollection | undefined): HubPrice[] {
+  if (!rows || typeof rows !== "object") return [];
+  const entries = Array.isArray(rows) ? rows : Object.entries(rows)
+    .filter(([key]) => /^(0|[1-9]\d*)$/.test(key))
+    .map(([, value]) => value);
+  return entries.filter((row): row is HubPrice => !!row && typeof row === "object" && typeof row.currency_code === "string");
+}
+
+// Number() accepts empty strings, booleans and other non-price values. Only
+// accept actual finite numbers or decimal strings from the Hub contract.
+function moneyNumber(value: unknown): number | undefined {
+  if (typeof value !== "number" && (typeof value !== "string" || !/^\d+(?:\.\d+)?$/.test(value.trim()))) return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+const priceOf = (rows: HubPriceCollection | undefined, code: string): number | undefined => {
+  const row = priceRows(rows).find((p) => p.currency_code === code);
+  const value = moneyNumber(row?.effective_price);
+  const regular = moneyNumber(row?.regular_price);
+  return regular !== undefined && regular > 0 && value !== undefined && value >= 0 && value <= regular ? value : undefined;
 };
-const oldPriceOf = (rows: HubPrice[] | undefined, code: string): number | undefined => {
-  const row = rows?.find((p) => p.currency_code === code);
+const oldPriceOf = (rows: HubPriceCollection | undefined, code: string): number | undefined => {
+  const row = priceRows(rows).find((p) => p.currency_code === code);
   const current = priceOf(rows, code);
-  const regular = Number(row?.regular_price);
-  return current !== undefined && Number.isFinite(regular) && regular > current ? regular : undefined;
+  const regular = moneyNumber(row?.regular_price);
+  return current !== undefined && regular !== undefined && regular > current ? regular : undefined;
 };
 
-function currencyPrices(rows: HubPrice[] | undefined, old = false): CurrencyPrices {
+function currencyPrices(rows: HubPriceCollection | undefined, old = false): CurrencyPrices {
   const result: CurrencyPrices = {};
   for (const code of ["KES", "USD", "ZMW"] as const) {
     const value = old ? oldPriceOf(rows, code) : priceOf(rows, code);
@@ -148,9 +166,9 @@ function toProduct(hp: HubProduct, variant?: HubVariant): Product {
   // It is the card line plus the search/Neema text.
   const hubShort = hubT?.short_description?.trim() || undefined;
 
-  const priceRows = variant ? variant.prices : hp.prices?.filter((row) => row.product_variant_id == null);
-  const prices = currencyPrices(priceRows);
-  const oldPrices = currencyPrices(priceRows, true);
+  const rows = variant ? variant.prices : priceRows(hp.prices).filter((row) => row.product_variant_id === null);
+  const prices = currencyPrices(rows);
+  const oldPrices = currencyPrices(rows, true);
   const kes = prices.KES ?? 0;
   const usd = prices.USD ?? 0;
   const oldKes = oldPrices.KES;

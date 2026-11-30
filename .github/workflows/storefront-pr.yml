@@ -22,3 +22,9 @@ jobs:
       - run: npx tsc --noEmit
       - run: node --test tests/*.test.cjs
       - run: npm run build -- --webpack
+      - name: Verify public Hub catalogue mapping
+        run: node tests/live-catalog-smoke.cjs
+        env:
+          NEXT_PUBLIC_HUB_API: https://hub.bethanyhouse.co.ke/api/v1
+      - name: Build production container with live catalogue
+        run: docker build --build-arg NEXT_PUBLIC_HUB_API=https://hub.bethanyhouse.co.ke/api/v1 -t bethany-storefront-pr:check .
