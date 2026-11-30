@@ -140,7 +140,7 @@ export default async function Home() {
         <div className="promo-duo">
           <div className="promo-b navy">
             <div className="txt">
-              <span className="eyebrow">Holy Week Offer</span>
+              <span className="eyebrow">Communion</span>
               <h3>The Lord&apos;s Table, complete.</h3>
               <p>Chalice, altar wine and hosts — everything the altar calls for, in one order.</p>
               <Link className="pill pill-gold" href={categoryHref("Communion Elements")}>Shop communion</Link>
