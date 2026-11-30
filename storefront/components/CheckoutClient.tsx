@@ -266,7 +266,7 @@ export default function CheckoutClient() {
               <div key={i.key}>
                 <div className="co-item">
                   <span className="im"><img src={p.img} alt="" /><i>{i.qty}</i></span>
-                  <span className="minw0"><b>{p.short}</b>
+                  <span className="minw0"><b>{p.name}</b>
                     {i.measurements && <span className="muted-cap">✂ Made to order</span>}
                     {i.size && <span className="muted-cap">Size {i.size} · ready-made</span>}
                   </span>

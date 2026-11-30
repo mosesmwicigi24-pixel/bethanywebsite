@@ -99,13 +99,23 @@ export type Currency = "KES" | "USD" | "ZMW";
     stated rates: USD = KES ÷ 100, Kwacha = KES ÷ 5. */
 export const CURRENCY_RATE: Record<Currency, number> = { KES: 1, USD: 1 / 100, ZMW: 1 / 5 };
 
-/** A base-KES amount converted into a display currency (rounded). */
-export const convert = (kes: number, c: Currency) => Math.round(kes * CURRENCY_RATE[c]);
+/** A base-KES amount converted into a display currency: whole units, as the
+    shop has always shown — except below one unit, where rounding would print
+    a real price as "$0" (a KES 10 communion cup is $0.10, not free). Those
+    keep their cents. */
+export const convert = (kes: number, c: Currency) => {
+  const v = kes * CURRENCY_RATE[c];
+  return Math.abs(v) > 0 && Math.abs(v) < 1 ? Math.round(v * 100) / 100 : Math.round(v);
+};
+
+/** Thousands separators; two decimals only when the amount has cents. */
+const digits = (n: number, locale: string) =>
+  n.toLocaleString(locale, Number.isInteger(n) ? undefined : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** Format an amount already expressed in currency c. */
 export const formatMoney = (n: number, c: Currency) =>
-  c === "USD" ? `$${n.toLocaleString("en-US")}`
-    : c === "ZMW" ? `K ${n.toLocaleString("en-KE")}`
+  c === "USD" ? `$${digits(n, "en-US")}`
+    : c === "ZMW" ? `K ${digits(n, "en-KE")}`
       : formatKES(n);
 
 export const priceFor = (p: Product, c: Currency) => convert(p.price, c);
