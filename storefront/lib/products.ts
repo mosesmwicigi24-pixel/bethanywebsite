@@ -139,6 +139,11 @@ export const isFlagshipSlug = (slug: string) => slug === FLAGSHIP_SLUG || slug =
 export const flagshipSlug = (catalog: { slug: string }[]) =>
   catalog.some((p) => p.slug === FLAGSHIP_SLUG) || !catalog.some((p) => p.slug === FLAGSHIP_OLD_SLUG)
     ? FLAGSHIP_SLUG : FLAGSHIP_OLD_SLUG;
+/** The id a product is known by OUTSIDE the site — Google's product feed and
+    analytics events. It stays put when the web address moves, so the rename
+    does not turn the chalice into a "new" product in Merchant Center or split
+    its history in two. */
+export const externalId = (slug: string) => (slug === FLAGSHIP_SLUG ? FLAGSHIP_OLD_SLUG : slug);
 const curatedKey = (slug: string) => (slug === FLAGSHIP_OLD_SLUG ? FLAGSHIP_SLUG : slug);
 
 export const products: Product[] = [
