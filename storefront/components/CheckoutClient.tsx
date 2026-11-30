@@ -96,8 +96,11 @@ export default function CheckoutClient() {
       setSubmitting(true);
       setOrderError("");
       try {
-        const quoted = await previewOnlineOrder(draft);
-        if (!quoted) { setOrderError("We could not prepare an up-to-date price. Please try again or contact us."); return; }
+        let sheetChanged = false;
+        const quoted = await previewOnlineOrder(draft, () => { sheetChanged = true; });
+        if (!quoted) { setOrderError(sheetChanged
+          ? "A measurement sheet has changed. Please remove the item and add it again with the current measurements."
+          : "We could not prepare an up-to-date price. Please try again or contact us."); return; }
         setReview({signature, quote: quoted});
       } finally { setSubmitting(false); }
       return;
@@ -119,11 +122,14 @@ export default function CheckoutClient() {
     setOrderError("");
     const live = await submitOnlineOrder(draft, requestId, quote.token);
     if (live.status !== "confirmed") {
-      if (live.status === "rejected" || live.status === "price_changed" || live.status === "rate_limited") {
+      if (live.status === "rejected" || live.status === "price_changed" || live.status === "measurement_sheet_changed" || live.status === "rate_limited") {
         await coordinateCart((guard) => clearCoordinatedCheckoutClaim(localStorage, guard, requestId));
         if (live.status === "price_changed") {
           setReview(null);
           setOrderError("The price or quote changed. Please review a new quote before placing your order.");
+        } else if (live.status === "measurement_sheet_changed") {
+          setReview(null);
+          setOrderError("A measurement sheet has changed. Please remove the item and add it again with the current measurements.");
         } else if (live.status === "rate_limited") {
           setOrderError(`Too many checkout attempts. Please wait about ${live.retryAfterSeconds} seconds, then try again.`);
         } else setOrderError("Your order was not accepted. Please check the details or contact us for help.");
@@ -334,7 +340,7 @@ export default function CheckoutClient() {
                   <span className="minw0"><b>{quote ? quote.lines[index].productName : p.name}</b>
                     {quote?.lines[index].variantName && <span className="muted-cap">{quote.lines[index].variantName}</span>}
                     {quote?.lines[index].sku && <span className="muted-cap">SKU {quote.lines[index].sku}</span>}
-                    {i.measurements && <span className="muted-cap">✂ Made to order</span>}
+                    {i.measurements && <span className="muted-cap">✂ Made to order{i.measurement_profile ? ` · ${i.measurement_profile === "men" ? "Men" : "Ladies"} sheet` : ""}</span>}
                     {i.size && <span className="muted-cap">Size {i.size} · ready-made</span>}
                   </span>
                   <span>{quote ? formatMoney(quote.lines[index].total, quote.currency) : <Money prices={p.prices} kes={p.price} usd={p.priceUsd} quantity={i.qty} />}</span>

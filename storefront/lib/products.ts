@@ -7,9 +7,13 @@ export interface Chip {
 
 export interface Measurement {
   name: string;
-  unit?: string;
+  unit?: string | null;
   required?: boolean;
 }
+
+export type MeasurementProfile = "men" | "ladies";
+export type MeasurementProfiles = Record<MeasurementProfile, Measurement[] | null>;
+export type MeasurementProfileVersions = Record<MeasurementProfile, string>;
 
 /** A saved hub variant, selectable in place on the parent product page. */
 export type CurrencyPrices = Partial<Record<Currency, number>>;
@@ -68,6 +72,8 @@ export interface Product {
   producible?: boolean;
   /** hub: products.measurements JSON — template the customer must fill */
   measurements?: Measurement[];
+  measurementProfiles?: MeasurementProfiles | null;
+  measurementProfileVersions?: MeasurementProfileVersions | null;
   /** ready-made standard sizes also in stock (producible items can have both) */
   sizes?: string[];
   /** short campaign line for the product poster banner */

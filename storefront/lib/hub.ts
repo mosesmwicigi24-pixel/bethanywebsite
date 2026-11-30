@@ -45,6 +45,8 @@ export interface OnlineOrderDraft {
     unit_price: number;
     requires_production: boolean;
     measurements?: Record<string, string>;
+    measurement_profile?: CartItem["measurement_profile"];
+    measurement_profile_version?: string;
     size?: string;
   }>;
   checkout: CheckoutPayload;
@@ -105,6 +107,8 @@ export function buildOnlineOrder(
         unit_price: p ? (p.prices?.[opts.currency] ?? (opts.currency === "KES" ? p.price : opts.currency === "USD" ? p.priceUsd : 0)) : 0,
         requires_production: Boolean(i.measurements),
         measurements: i.measurements,
+        measurement_profile: i.measurement_profile,
+        measurement_profile_version: i.measurement_profile_version,
         size: i.size,
       };
     }),
@@ -125,6 +129,7 @@ export type OrderSubmission =
   | { status: "confirmed"; orderNumber: string; total: number; currency: Currency; paymentLink?: string; paymentToken?: string }
   | { status: "rejected" }
   | { status: "price_changed" }
+  | { status: "measurement_sheet_changed" }
   | { status: "rate_limited"; retryAfterSeconds: number }
   | { status: "unknown" };
 
@@ -150,6 +155,8 @@ function orderPayload(draft: OnlineOrderDraft) {
         variant_id: i.variant_id,
         quantity: i.quantity,
         measurements: i.measurements,
+        measurement_profile: i.measurement_profile,
+        measurement_profile_version: i.measurement_profile_version,
         size: i.size,
       })),
     };
@@ -175,14 +182,20 @@ function nonnegativeMoney(value: unknown): number | null {
 }
 
 /** A quote is read-only. Never show or submit a malformed or incomplete quote. */
-export async function previewOnlineOrder(draft: OnlineOrderDraft): Promise<CheckoutQuote | null> {
+export async function previewOnlineOrder(draft: OnlineOrderDraft, onSheetChanged?: () => void): Promise<CheckoutQuote | null> {
   if (!HUB) return null;
   try {
     const r = await fetch(`${HUB}/storefront/orders`, {
       method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
       cache: "no-store", body: JSON.stringify({ ...orderPayload(draft), preview: true }),
     });
-    if (!r.ok) return null;
+    if (!r.ok) {
+      if (r.status === 409) {
+        const data = await r.json().catch(() => null);
+        if (data?.code === "MEASUREMENT_SHEET_CHANGED") onSheetChanged?.();
+      }
+      return null;
+    }
     const data = await r.json();
     const q = data.quote;
     if (!q || !["KES", "USD", "ZMW"].includes(q.currency_code) || typeof data.quote_token !== "string" || !data.quote_token || typeof q.expires_at !== "string" || !Number.isFinite(Date.parse(q.expires_at)) || !Array.isArray(q.lines) || q.lines.length !== draft.items.length || typeof q.prices_include_tax !== "boolean" || (q.shipping_fee_note !== null && typeof q.shipping_fee_note !== "string")) return null;
@@ -209,6 +222,10 @@ export async function submitOnlineOrder(draft: OnlineOrderDraft, requestId: stri
       body: JSON.stringify(body),
     });
     if (!r.ok) {
+      if (r.status === 409) {
+        const data = await r.json().catch(() => null);
+        if (data?.code === "MEASUREMENT_SHEET_CHANGED") return { status: "measurement_sheet_changed" };
+      }
       // Only the Hub's explicitly identified pre-controller limiter proves
       // that this fresh submission was not processed. A generic 429 may come
       // from a proxy or a later stage and remains an uncertain outcome.

@@ -1,7 +1,8 @@
 "use client";
 
-import { ChangeEvent, ReactNode, createContext, useContext, useMemo, useRef, useState } from "react";
-import type { Measurement } from "@/lib/products";
+import { ChangeEvent, ReactNode, createContext, useContext, useRef, useState } from "react";
+import type { Measurement, MeasurementProfile, MeasurementProfiles, MeasurementProfileVersions } from "@/lib/products";
+import { customMeasurementState } from "@/lib/measurementRules";
 
 /* Producible items are sold TWO ways (mirroring the shop floor):
      • Ready-made — standard sizes on the rack, ships today (stocked line)
@@ -15,6 +16,10 @@ export type BuyMode = "ready" | "custom";
 
 export interface MeasureCtx {
   template: Measurement[];
+  profile: MeasurementProfile | null;
+  profileVersion?: string;
+  profileChoices: MeasurementProfile[];
+  setProfile: (profile: MeasurementProfile) => void;
   sizes: string[];
   /** Ready-made is offered (standard sizes exist, or the chosen variant already is the size). */
   hasReady: boolean;
@@ -26,6 +31,7 @@ export interface MeasureCtx {
   values: Record<string, string>;
   set: (name: string, v: string) => void;
   missing: string[];
+  customUnavailable: boolean;
   valid: boolean;
   touched: boolean;
   markTouched: () => void;
@@ -35,8 +41,10 @@ const Ctx = createContext<MeasureCtx | null>(null);
 /** Null on non-producible products — callers must handle both. */
 export const useMeasure = () => useContext(Ctx);
 
-export function MeasureProvider({ template, sizes = [], readyWithoutSize = false, garment, children }: {
+export function MeasureProvider({ template, profiles, versions, sizes = [], readyWithoutSize = false, garment, children }: {
   template: Measurement[];
+  profiles?: MeasurementProfiles | null;
+  versions?: MeasurementProfileVersions | null;
   sizes?: string[];
   /** Offer Ready-made with no size to pick — a saved variant (colour + size)
       is already the exact item; only made-to-measure needs numbers. */
@@ -47,23 +55,28 @@ export function MeasureProvider({ template, sizes = [], readyWithoutSize = false
   const hasReady = sizes.length > 0 || readyWithoutSize;
   const [mode, setMode] = useState<BuyMode>(hasReady ? "ready" : "custom");
   const [size, setSize] = useState<string | null>(null);
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [profile, setProfile] = useState<MeasurementProfile | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, Record<string, string>>>({});
   const [touched, setTouched] = useState(false);
+  const profileChoices = (["men", "ladies"] as const).filter((name) => Array.isArray(profiles?.[name]));
+  const profileRequired = profileChoices.length > 0;
+  const selectedTemplate = profileRequired ? (profile ? profiles?.[profile] ?? [] : []) : template;
+  const draftKey = profileRequired ? profile ?? "unselected" : "legacy";
+  const values = drafts[draftKey] ?? {};
+  const profileVersion = profile ? versions?.[profile] : undefined;
 
-  const missing = useMemo(
-    () => template.filter((m) => m.required && !values[m.name]?.trim()).map((m) => m.name),
-    [template, values],
-  );
-
-  const valid = mode === "ready" ? (readyWithoutSize || size !== null) : missing.length === 0;
+  const custom = customMeasurementState(selectedTemplate, profileChoices, profile, profileVersion, values);
+  const valid = mode === "ready" ? (readyWithoutSize || size !== null) : custom.valid;
 
   const ctx: MeasureCtx = {
-    template, sizes, hasReady, garment, mode,
+    template: selectedTemplate, profile: profileRequired ? profile : null, profileVersion: profileRequired ? profileVersion : undefined, profileChoices,
+    setProfile: (next) => { setProfile(next); setTouched(false); },
+    sizes, hasReady, garment, mode,
     setMode: (m) => { setMode(m); setTouched(false); },
     size, setSize,
     values,
-    set: (name, v) => setValues((prev) => ({ ...prev, [name]: v })),
-    missing, valid, touched,
+    set: (name, v) => setDrafts((prev) => ({ ...prev, [draftKey]: { ...prev[draftKey], [name]: v } })),
+    missing: custom.missing, customUnavailable: custom.unavailable, valid, touched,
     markTouched: () => setTouched(true),
   };
 
@@ -208,7 +221,18 @@ export function MeasurementForm() {
             <b>Made to order — your measurements</b>
             <span>Sewn to these numbers in Nairobi · 5–7 days</span>
           </div>
-          <MeasurePhoto garment={m.garment} fields={m.template.map((t) => t.name)} onApply={(name, value) => m.set(name, value)} />
+          {m.customUnavailable && <p className="m-warn" role="alert">Made-to-measure ordering is unavailable for this item right now. Please contact us for help.</p>}
+          {m.profileChoices.length > 0 && <fieldset className="size-pick">
+            <legend>Choose your measurement sheet</legend>
+            <div className="size-pills">
+              {m.profileChoices.map((name) => <button key={name} type="button" aria-pressed={m.profile === name}
+                className={m.profile === name ? "on" : ""} onClick={() => m.setProfile(name)}>{name === "men" ? "Men" : "Ladies"}</button>)}
+            </div>
+            {m.touched && !m.profile && <p className="m-warn" role="alert">Please choose a measurement sheet.</p>}
+            {m.profile && !m.profileVersion && <p className="m-warn" role="alert">This measurement sheet is temporarily unavailable. Please refresh or contact us.</p>}
+          </fieldset>}
+          {(!m.profileChoices.length || m.profile) && <>
+          {m.template.length > 0 && <MeasurePhoto garment={m.garment} fields={m.template.map((t) => t.name)} onApply={(name, value) => m.set(name, value)} />}
           <div className="m-grid">
             {m.template.map((f, i) => (
               <label key={`${f.name}-${i}`} className="m-field">
@@ -223,9 +247,10 @@ export function MeasurementForm() {
               </label>
             ))}
           </div>
-          {m.touched && !m.valid && (
+          {m.touched && m.missing.length > 0 && (
             <p className="m-warn">Please fill the required measurements: {m.missing.join(", ")}.</p>
           )}
+          </>}
           <p className="m-note">Not sure how to measure? Call +254 727 891 989 — or visit us on Moi Avenue and we&apos;ll take them for you.</p>
         </>
       )}
