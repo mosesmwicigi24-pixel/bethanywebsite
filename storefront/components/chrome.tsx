@@ -21,7 +21,7 @@ export function UtilityBar() {
 // categoryHref lives in lib/categories.ts — one definition shared by the nav, the
 // footer and the homepage tiles.
 
-export function Nav() {
+export function Nav({ chalice }: { chalice: string }) {
   return (
     <nav className="nav">
       <div className="wrap nav-main">
@@ -57,7 +57,7 @@ export function Nav() {
                 <div className="mega-main">
                   <Link className="head" href="/shop">View All Chalices &amp; Patens <svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></Link>
                   <div className="mega-grid">
-                    <Link className="mega-feature" href="/product/chalice-royale">
+                    <Link className="mega-feature" href={`/product/${chalice}`}>
                       <img src="/products/Chalice_Cup.jpg" alt="" loading="lazy" decoding="async" />
                       Golden Chalice Cup
                     </Link>

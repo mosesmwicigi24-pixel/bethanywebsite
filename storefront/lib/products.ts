@@ -127,9 +127,23 @@ export const badgeLabel: Record<Badge, { text: string; cls: string }> = {
   exclusive: { text: "Store Exclusive", cls: "tag-navy" },
 };
 
+/* The flagship chalice's web address. "chalice-royale" was a working title
+   from the first build and matches nothing the shop calls the piece; the hub
+   renames it to its real name. Both are understood here so the storefront is
+   right before and after that rename — the curated story, the homepage and
+   the menu follow whichever address the catalogue has. */
+export const FLAGSHIP_SLUG = "golden-chalice-cup-with-paten-set";
+export const FLAGSHIP_OLD_SLUG = "chalice-royale";
+export const isFlagshipSlug = (slug: string) => slug === FLAGSHIP_SLUG || slug === FLAGSHIP_OLD_SLUG;
+/** The chalice's address in this catalogue (the new one once the hub has it). */
+export const flagshipSlug = (catalog: { slug: string }[]) =>
+  catalog.some((p) => p.slug === FLAGSHIP_SLUG) || !catalog.some((p) => p.slug === FLAGSHIP_OLD_SLUG)
+    ? FLAGSHIP_SLUG : FLAGSHIP_OLD_SLUG;
+const curatedKey = (slug: string) => (slug === FLAGSHIP_OLD_SLUG ? FLAGSHIP_SLUG : slug);
+
 export const products: Product[] = [
   {
-    slug: "chalice-royale",
+    slug: FLAGSHIP_SLUG,
     tagline: "Set Apart for the Sacred",
     gallery: ["/products/Chalice_Cup.jpg", "/products/Chalice_Cup21.jpg", "/products/gold-wares.jpg", "/products/gold0_72.jpg"],
     video: "/products/video/chalice-royale.mp4",
@@ -485,12 +499,12 @@ export const products: Product[] = [
   },
 ];
 
-export const bySlug = (slug: string) => products.find((p) => p.slug === slug);
+export const bySlug = (slug: string) => products.find((p) => p.slug === curatedKey(slug));
 export const byCategory = (cat: string) => products.filter((p) => p.category === cat);
 
 /** Curated design overlay, keyed by hub slug. lib/catalog.ts layers this
     on top of the live hub product so flagship items keep their rich
     photography, chips, taglines and "closer look" stories. */
 export const curated: Record<string, Product> = Object.fromEntries(
-  products.map((p) => [p.slug, p]),
+  products.flatMap((p) => (p.slug === FLAGSHIP_SLUG ? [[p.slug, p], [FLAGSHIP_OLD_SLUG, p]] : [[p.slug, p]])),
 );

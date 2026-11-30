@@ -13,7 +13,7 @@ import { reviewsFrom, HOME_REVIEWS, GOOGLE_REVIEWS_URL } from "@/lib/reviews";
 import { getSiteContent } from "@/lib/theme";
 import { categoryHref } from "@/lib/categories";
 import { SITE } from "@/lib/site";
-import type { Product } from "@/lib/products";
+import { flagshipSlug, type Product } from "@/lib/products";
 
 export const revalidate = 300;
 
@@ -28,6 +28,7 @@ export default async function Home() {
   const bySlug = (s: string) => catalog.find((p) => p.slug === s);
   const pick = (...slugs: string[]) =>
     slugs.map(bySlug).filter((p): p is Product => Boolean(p));
+  const chalice = flagshipSlug(catalog); // its address, before or after the hub's rename
 
   // curated picks first; if any are missing, top up from the live catalog
   const topUp = (seed: Product[], n: number) => {
@@ -39,11 +40,11 @@ export default async function Home() {
   const sold = pick(...insights.popular)
     .filter((p) => p.price > 0 && Boolean(p.img) && !p.img.includes("placeholder"));
   const bestSellers = topUp(
-    [...new Set([...sold, ...pick("chalice-royale", "preaching-gown-843glv9rc", "altar-wine", "pectoral-cross")])], 4);
+    [...new Set([...sold, ...pick(chalice, "preaching-gown-843glv9rc", "altar-wine", "pectoral-cross")])], 4);
   // ---- The opening reel: "All" plus a story ring per department.
   const shelves = buildReelShelves(
     catalog,
-    ["chalice-royale", "ornate-chasuble", "preaching-gown-843glv9rc", "clergy-cassock", "tallit-prayer-shawl-medium", "altar-wine", "golden-communion-tray", "pectoral-cross"],
+    [chalice, "ornate-chasuble", "preaching-gown-843glv9rc", "clergy-cassock", "tallit-prayer-shawl-medium", "altar-wine", "golden-communion-tray", "pectoral-cross"],
     content.home_hero,
   );
 
@@ -53,9 +54,9 @@ export default async function Home() {
   const gowns = catalog.filter((p) => /gown/i.test(p.name) && p.price > 0);
   const fromGown = gowns.length ? Math.min(...gowns.map((p) => p.price)) : undefined;
   const heroSlides: HeroSlide[] = [
-    { key: "chalice", eyebrow: "Communion", title: live("chalice-royale")?.name ?? "The Golden Chalice",
+    { key: "chalice", eyebrow: "Communion", title: live(chalice)?.name ?? "The Golden Chalice",
       line: "A gold chalice with its fitted paten — the centre of the Lord's Table.",
-      from: live("chalice-royale")?.price, href: "/product/chalice-royale",
+      from: live(chalice)?.price, href: `/product/${chalice}`,
       collection: categoryHref("Communion Elements"), img: "/hero/chalice.jpg", thumb: "/hero/chalice-thumb.jpg",
       alt: "Golden chalice with paten on a grey studio set" },
     { key: "cope", eyebrow: "Vestments", title: live("cope-complete-set")?.name ?? "The Cope, complete",
@@ -163,7 +164,7 @@ export default async function Home() {
         <Reveal>
           <div className="wrap"><h2>Explore the collection.</h2></div>
           <Rail>
-            <LineupCard href="/product/chalice-royale" img="/products/Chalice_Cup.jpg"
+            <LineupCard href={`/product/${chalice}`} img="/products/Chalice_Cup.jpg"
               dots={["#c9a227", "#cfd3da"]} title="Golden Chalice Cup"
               blurb="Gold chalice with a fitted paten. The centrepiece of the Lord's Table." />
             <LineupCard href="/shop" img="/products/preaching_gown1.jpg"

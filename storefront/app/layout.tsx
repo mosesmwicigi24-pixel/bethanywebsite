@@ -7,6 +7,7 @@ import { CartProvider } from "@/lib/cart";
 import { CurrencyProvider } from "@/lib/currency";
 import { CatalogProvider } from "@/lib/catalogClient";
 import { getCatalog } from "@/lib/catalog";
+import { flagshipSlug } from "@/lib/products";
 import { getInsights } from "@/lib/insights";
 import { getSiteTheme } from "@/lib/theme";
 import CartDrawer from "@/components/CartDrawer";
@@ -93,7 +94,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <CartProvider>
           <Suspense fallback={null}><SeasonRibbon site={siteTheme} /></Suspense>
           <UtilityBar />
-          <Nav />
+          <Nav chalice={flagshipSlug(catalog)} />
           {children}
           <Footer />
           <ChatFab />
