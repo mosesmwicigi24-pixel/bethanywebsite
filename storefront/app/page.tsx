@@ -13,7 +13,7 @@ import { reviewsFrom, HOME_REVIEWS, GOOGLE_REVIEWS_URL } from "@/lib/reviews";
 import { getSiteContent } from "@/lib/theme";
 import { categoryHref } from "@/lib/categories";
 import { SITE } from "@/lib/site";
-import { flagshipSlug, type Product } from "@/lib/products";
+import { flagshipSlug, priceFor, hasKesPrice, type Product } from "@/lib/products";
 
 export const revalidate = 300;
 
@@ -38,7 +38,7 @@ export default async function Home() {
   // Best sellers: what the receipts say sells most (photographed, priced),
   // then the curated flagships for any place the sales history can't fill.
   const sold = pick(...insights.popular)
-    .filter((p) => p.price > 0 && Boolean(p.img) && !p.img.includes("placeholder"));
+    .filter((p) => hasKesPrice(p) && Boolean(p.img) && !p.img.includes("placeholder"));
   const bestSellers = topUp(
     [...new Set([...sold, ...pick(chalice, "preaching-gown-843glv9rc", "altar-wine", "pectoral-cross")])], 4);
   // ---- The opening reel: "All" plus a story ring per department.
@@ -51,27 +51,31 @@ export default async function Home() {
   // ---- Tablet/desktop slider: designed wide photos of real Bethany pieces;
   // titles and "From" prices come live from the catalogue.
   const live = (slug: string) => catalog.find((p) => p.slug === slug);
-  const gowns = catalog.filter((p) => /gown/i.test(p.name) && p.price > 0);
+  const gowns = catalog.filter((p) => /gown/i.test(p.name) && hasKesPrice(p));
   const fromGown = gowns.length ? Math.min(...gowns.map((p) => p.price)) : undefined;
+  const fromGownPrices = Object.fromEntries((["KES", "USD", "ZMW"] as const).flatMap((code) => {
+    const prices = gowns.map((p) => priceFor(p, code)).filter((p): p is number => p !== undefined);
+    return prices.length ? [[code, Math.min(...prices)]] : [];
+  }));
   const heroSlides: HeroSlide[] = [
     { key: "chalice", eyebrow: "Communion", title: live(chalice)?.name ?? "The Golden Chalice",
       line: "A gold chalice with its fitted paten — the centre of the Lord's Table.",
-      from: live(chalice)?.price, href: `/product/${chalice}`,
+      from: live(chalice)?.price, fromPrices: live(chalice)?.prices, href: `/product/${chalice}`,
       collection: categoryHref("Communion Elements"), img: "/hero/chalice.jpg", thumb: "/hero/chalice-thumb.jpg",
       alt: "Golden chalice with paten on a grey studio set" },
     { key: "cope", eyebrow: "Vestments", title: live("cope-complete-set")?.name ?? "The Cope, complete",
       line: "Embroidered copes and mitres, made for the high days of the church year.",
-      from: live("cope-complete-set")?.price, href: live("cope-complete-set") ? "/product/cope-complete-set" : categoryHref("Clergy Apparel"),
+      from: live("cope-complete-set")?.price, fromPrices: live("cope-complete-set")?.prices, href: live("cope-complete-set") ? "/product/cope-complete-set" : categoryHref("Clergy Apparel"),
       collection: categoryHref("Clergy Apparel"), img: "/hero/cope.jpg", thumb: "/hero/cope-thumb.jpg",
       alt: "Bishop in a red and gold cope and mitre with a thurible" },
     { key: "gown", eyebrow: "Made to measure", title: "Preaching Gowns",
       line: "Measured in Nairobi, sewn to your order, ready in 5–7 days.",
-      from: fromGown, href: categoryHref("Clergy Apparel"),
+      from: fromGown, fromPrices: fromGownPrices, href: categoryHref("Clergy Apparel"),
       collection: categoryHref("Clergy Apparel"), img: "/hero/preaching-gown.jpg", thumb: "/hero/preaching-gown-thumb.jpg",
       alt: "Minister seated in a white embroidered preaching gown" },
     { key: "thurible", eyebrow: "Church essentials", title: live("incense-burner")?.name ?? "The Thurible",
       line: "Gold-finished censers for incense at the altar — chain and stand included.",
-      from: live("incense-burner")?.price, href: live("incense-burner") ? "/product/incense-burner" : categoryHref("Church Essentials"),
+      from: live("incense-burner")?.price, fromPrices: live("incense-burner")?.prices, href: live("incense-burner") ? "/product/incense-burner" : categoryHref("Church Essentials"),
       collection: categoryHref("Church Essentials"), img: "/hero/thurible.jpg", thumb: "/hero/thurible-thumb.jpg",
       alt: "Gold thurible with its chain on a grey studio set" },
   ];

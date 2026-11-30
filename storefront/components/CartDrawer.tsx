@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useCart, FREE_DELIVERY_AT } from "@/lib/cart";
 import { formatKES } from "@/lib/products";
 import { useCatalog } from "@/lib/catalogClient";
@@ -13,10 +13,11 @@ import { Money } from "./Money";
 
 /** oraimo-style slide-in cart with free-delivery progress. */
 export default function CartDrawer() {
-  const { items, subtotal, subtotalUsd, open, setOpen, setQty, remove, add } = useCart();
+  const { items, subtotal, totals, open, setOpen, setQty, remove, add } = useCart();
   const { currency } = useCurrency();
   const { bySlug, together } = useCatalog();
   const pathname = usePathname();
+  const router = useRouter();
 
   useEffect(() => { setOpen(false); }, [pathname, setOpen]);
 
@@ -64,7 +65,7 @@ export default function CartDrawer() {
           )}
           {items.map((i) => {
             const p = bySlug(i.slug);
-            if (!p) return null;
+            if (!p) return <div key={i.key}>This item is no longer available. <button type="button" onClick={() => remove(i.key)}>Remove</button></div>;
             return (
               <div className="cart-item" key={i.key}>
                 <Link className="im" href={`/product/${p.slug}`} onClick={() => setOpen(false)}>
@@ -72,7 +73,7 @@ export default function CartDrawer() {
                 </Link>
                 <div className="minw0" style={{ flex: 1 }}>
                   <b>{p.name}</b>
-                  <span className="muted-cap"><Money kes={p.price} usd={p.priceUsd} /></span>
+                  <span className="muted-cap"><Money prices={p.prices} kes={p.price} usd={p.priceUsd} /></span>
                   {i.measurements && (
                     <span className="mto-chip">✂ Made to order · measurements attached</span>
                   )}
@@ -86,7 +87,7 @@ export default function CartDrawer() {
                   </div>
                 </div>
                 <div className="cart-right">
-                  <b><Money kes={p.price * i.qty} usd={p.priceUsd * i.qty} /></b>
+                  <b><Money prices={p.prices} kes={p.price} usd={p.priceUsd} quantity={i.qty} /></b>
                   <button className="rm" onClick={() => remove(i.key)}>Remove</button>
                 </div>
               </div>
@@ -102,9 +103,9 @@ export default function CartDrawer() {
                   </Link>
                   <Link className="minw0" href={`/product/${p.slug}`} onClick={() => setOpen(false)}>
                     <b>{p.name}</b>
-                    <span className="muted-cap"><Money kes={p.price} usd={p.priceUsd} /></span>
+                    <span className="muted-cap"><Money prices={p.prices} kes={p.price} usd={p.priceUsd} /></span>
                   </Link>
-                  <button type="button" onClick={() => add(p.slug)} aria-label={`Add ${p.name} to cart`}>Add</button>
+                  <button type="button" onClick={() => { if (p.variants?.length) { setOpen(false); router.push(`/product/${p.slug}#look`); } else add(p.slug); }} aria-label={`Add ${p.name} to cart`}>Add</button>
                 </div>
               ))}
             </div>
@@ -113,7 +114,7 @@ export default function CartDrawer() {
 
         {items.length > 0 && (
           <div className="cart-foot">
-            <div className="cart-sub"><span>Subtotal</span><span><Money kes={subtotal} usd={subtotalUsd} /></span></div>
+            <div className="cart-sub"><span>Subtotal</span><span><Money prices={totals} /></span></div>
             <Link className="pill pill-gold" style={{ width: "100%" }} href="/checkout" onClick={() => setOpen(false)}>
               Checkout
             </Link>

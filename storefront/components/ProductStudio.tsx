@@ -5,7 +5,7 @@ import FitTitle from "./FitTitle";
 import { MeasureProvider } from "./measure";
 import { Gallery, StickyChrome, BuyButtons, ReadMore } from "./pdp";
 import LookCard from "./LookCard";
-import { Money } from "./Money";
+import { Money, OldMoney } from "./Money";
 import type { Product, VariantOption } from "@/lib/products";
 
 /**
@@ -92,9 +92,8 @@ function Studio({ product, preselect, sku }: { product: Product; preselect?: str
 
   if (!active) return null;
 
-  const kes = active.price > 0 ? active.price : product.price;
-  const usd = active.priceUsd > 0 ? active.priceUsd : product.priceUsd;
-  const oldKes = active.oldPrice && active.oldPrice > kes ? active.oldPrice : undefined;
+  const kes = active.price;
+  const usd = active.priceUsd;
   const gallery = active.gallery.length ? active.gallery : [active.img];
   const producible = Boolean(product.producible);
   const plural = (n: number, w: string) => {
@@ -165,7 +164,7 @@ function Studio({ product, preselect, sku }: { product: Product; preselect?: str
               className={`vtile${on ? " on" : ""}`} onClick={() => setActive(v)}>
               <span className="im"><img src={v.img} alt="" /></span>
               <b>{cardName(v)}</b>
-              {pricesDiffer && <span><Money kes={v.price} usd={v.priceUsd} /></span>}
+              {pricesDiffer && <span><Money prices={v.prices} kes={v.price} usd={v.priceUsd} /></span>}
               {on && <i className="tick" aria-hidden="true">✓</i>}
             </button>
           );
@@ -177,7 +176,7 @@ function Studio({ product, preselect, sku }: { product: Product; preselect?: str
 
   return (
     <>
-      <StickyChrome name={product.name} sku={active.sku || sku} kes={kes} usd={usd} img={active.img} slug={active.slug} variant={cardName(active)} />
+      <StickyChrome prices={active.prices} name={product.name} sku={active.sku || sku} kes={kes} usd={usd} img={active.img} slug={active.slug} variant={cardName(active)} />
 
       <div className="pdp">
         <Gallery key={active.slug} images={gallery} video={product.video} name={product.name} />
@@ -204,14 +203,14 @@ function Studio({ product, preselect, sku }: { product: Product; preselect?: str
             <a className="add" href="#reviews">{product.reviews > 0 ? "Read reviews ›" : "Be the first to review ›"}</a>
           </div>
           <div className="pricerow">
-            <b><Money kes={kes} usd={usd} /></b>
-            {oldKes && <s><Money kes={oldKes} usd={active.oldPriceUsd ?? oldKes} /></s>}
-            {oldKes && <span className="save-tag">Save {Math.round((1 - kes / oldKes) * 100)}%</span>}
+            <b><Money prices={active.prices} kes={kes} usd={usd} /></b>
+            <OldMoney prices={active.oldPrices} />
           </div>
 
           <LookCard
             kes={kes}
             usd={usd}
+            prices={active.prices}
             producible={producible}
             before={variantRow}
             subtitle="Choose, confirm, checkout."
@@ -250,7 +249,7 @@ function Studio({ product, preselect, sku }: { product: Product; preselect?: str
 }
 
 function cheapest(variants: VariantOption[]): VariantOption | undefined {
-  const priced = variants.filter((v) => v.price > 0);
+  const priced = variants.filter((v) => v.prices?.KES !== undefined || (!v.prices && v.price > 0));
   const pool = priced.length ? priced : variants;
   return pool.reduce<VariantOption | undefined>((a, b) => (!a || b.price < a.price ? b : a), undefined);
 }

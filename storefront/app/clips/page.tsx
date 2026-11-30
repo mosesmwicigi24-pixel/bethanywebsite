@@ -27,9 +27,12 @@ export default async function ClipsPage() {
       img: p.img,
       price: p.price,
       priceUsd: p.priceUsd,
+      prices: p.prices,
+      oldPrices: p.oldPrices,
       oldPrice: p.oldPrice,
       chip: p.chips[0]?.text,
       producible: Boolean(p.producible),
+      needsVariant: Boolean(p.variants?.length),
     }));
 
   return (

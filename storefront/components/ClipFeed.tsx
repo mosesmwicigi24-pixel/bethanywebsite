@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useCart } from "@/lib/cart";
 import { useWishlist } from "@/lib/wishlist";
-import { Money } from "./Money";
+import { Money, OldMoney } from "./Money";
 import { CartIcon } from "./icons";
 
 export interface ClipItem {
@@ -17,8 +17,11 @@ export interface ClipItem {
   price: number;
   priceUsd: number;
   oldPrice?: number;
+  prices?: import("@/lib/products").CurrencyPrices;
+  oldPrices?: import("@/lib/products").CurrencyPrices;
   chip?: string;
   producible: boolean;
+  needsVariant?: boolean;
 }
 
 /**
@@ -113,7 +116,7 @@ export default function ClipFeed({ items }: { items: ClipItem[] }) {
   };
 
   const addToCart = (it: ClipItem) => {
-    if (it.producible) { router.push(`/product/${it.slug}#look`); return; }
+    if (it.producible || it.needsVariant) { router.push(`/product/${it.slug}#look`); return; }
     add(it.slug);
     setAdded(it.slug);
     window.setTimeout(() => setAdded(null), 1600);
@@ -176,8 +179,8 @@ export default function ClipFeed({ items }: { items: ClipItem[] }) {
                   <span className="cp cp-gold">{it.category}</span>
                   <h2>{it.name}</h2>
                   <div className="clip-price">
-                    <b><Money kes={it.price} usd={it.priceUsd} /></b>
-                    {it.oldPrice && it.oldPrice > it.price && <s><Money kes={it.oldPrice} usd={Math.round(it.oldPrice / 100)} /></s>}
+                    <b><Money prices={it.prices} kes={it.price} usd={it.priceUsd} /></b>
+                    <OldMoney prices={it.oldPrices} />
                   </div>
                   {it.chip && <p>{it.chip}</p>}
                   <div className="clip-ctas">

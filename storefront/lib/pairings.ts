@@ -1,4 +1,4 @@
-import type { Product } from "./products";
+import { hasKesPrice, type Product } from "./products";
 import { rootCategory } from "./categories";
 
 /* The product page's bundle box — built only from live catalogue products.
@@ -30,7 +30,7 @@ function kind(p: Product): Kind | null {
 const real = (p: Product) => Boolean(p.img) && !p.img.includes("placeholder");
 /** One tap can put it in the cart: no size, measurement or variant to choose. */
 export const addable = (p: Product) =>
-  !p.variantId && !p.variants?.length && !p.producible && p.price > 0 && p.inStock !== false;
+  !p.variantId && !p.variants?.length && !p.producible && hasKesPrice(p) && p.inStock !== false;
 
 export interface Bundle {
   /** one or two partners; empty when no honest bundle exists */
@@ -48,7 +48,7 @@ const NONE: Bundle = { partners: [], fromSales: false };
 export function boughtWith(p: Product, catalog: Product[], soldWith: string[] = []): Bundle {
   // "Add all" must be able to add the product itself — so not a variant, a
   // made-to-measure piece, an unpriced one, or one that is sold out.
-  if (p.variantId || p.variants?.length || p.producible || p.price <= 0 || p.inStock === false) return NONE;
+  if (p.variantId || p.variants?.length || p.producible || !hasKesPrice(p) || p.inStock === false) return NONE;
 
   // 1. What customers really bought with it — photographed first, then by
   //    how often they share a receipt (the feed's order; sort is stable).

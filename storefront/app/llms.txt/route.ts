@@ -1,4 +1,5 @@
 import { getCatalog } from "@/lib/catalog";
+import { hasKesPrice } from "@/lib/products";
 import { CATEGORY_PAGES, rootCategory } from "@/lib/categories";
 import { GUIDES } from "@/lib/guides";
 import { SITE } from "@/lib/site";
@@ -15,7 +16,7 @@ export const revalidate = 300;
 
 export async function GET() {
   const catalog = await getCatalog();
-  const real = catalog.filter((p) => !p.variantId && p.price > 0);
+  const real = catalog.filter((p) => !p.variantId && hasKesPrice(p));
 
   // Per-department product count + "from" price, from the live catalog.
   const stats = new Map<string, { n: number; min: number }>();

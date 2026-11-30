@@ -6,6 +6,7 @@ import JsonLd from "@/components/JsonLd";
 import Reveal from "@/components/Reveal";
 import { ProductCard } from "@/components/cards";
 import { getCatalog } from "@/lib/catalog";
+import { hasKesPrice } from "@/lib/products";
 import { CATEGORY_PAGES, categoryPage, rootCategory } from "@/lib/categories";
 import { breadcrumbJsonLd, itemListJsonLd, faqPageJsonLd } from "@/lib/seo";
 import { GUIDES_FOR_ROOT, guideBySlug } from "@/lib/guides";
@@ -56,7 +57,7 @@ export default async function CategoryPage(
   const products = catalog.filter((p) => rootCategory(p.category) === def.root);
   // Live entry price for the department — competitors show prices in their
   // snippets; ours comes from the catalog so it is always true.
-  const priced = products.filter((p) => p.price > 0);
+  const priced = products.filter((p) => hasKesPrice(p));
   const fromKes = priced.length ? Math.min(...priced.map((p) => p.price)) : 0;
   const related = def.related
     .map((s) => categoryPage(s))

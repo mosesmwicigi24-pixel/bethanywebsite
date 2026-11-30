@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Product, badgeLabel } from "@/lib/products";
+import { Product, badgeLabel, hasKesPrice } from "@/lib/products";
 import { Price, OldPrice } from "./Money";
 import CartButton from "./CartButton";
 import HoverVideo from "./HoverVideo";
@@ -20,7 +20,7 @@ const BadgeTag = ({ p }: { p: Product }) =>
 
 /** Whole-percent saving of the sale price against the regular one. */
 const savingPct = (p: Product) =>
-  p.oldPrice && p.oldPrice > p.price && p.price > 0 ? Math.round((1 - p.price / p.oldPrice) * 100) : 0;
+  p.oldPrice && p.oldPrice > p.price && hasKesPrice(p) ? Math.round((1 - p.price / p.oldPrice) * 100) : 0;
 
 /**
  * Catalog card, built to sell: the photo fills the tile; under it the name,
@@ -36,7 +36,7 @@ export function ProductCard({ p }: { p: Product }) {
   const href = `/product/${p.slug}`;
   const soldOut = !p.producible && p.inStock === false;
   const hasOptions = Boolean(p.variants?.length);
-  const priced = p.price > 0;
+  const priced = hasKesPrice(p);
   const off = savingPct(p);
   const mode: CtaMode = soldOut ? "sold" : !priced ? "ask" : p.producible ? "size" : hasOptions ? "options" : "add";
   return (

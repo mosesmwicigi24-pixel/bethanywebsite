@@ -1,5 +1,5 @@
 import type { ReelFrame, ReelShelf } from "@/components/HomeReel";
-import type { Product } from "./products";
+import { hasKesPrice, type Product } from "./products";
 import type { ContentBlock } from "./theme";
 import { rootCategory, type RootCategory } from "./categories";
 
@@ -25,7 +25,7 @@ const VERSE = new Map(DEPARTMENTS.map((d) => [d.root, d.verse]));
 const PER_SHELF = 8;
 
 /** A product the reel can show full-screen: priced, with a real photo. */
-const shootable = (p: Product) => p.price > 0 && Boolean(p.img) && !p.img.includes("placeholder");
+const shootable = (p: Product) => hasKesPrice(p) && Boolean(p.img) && !p.img.includes("placeholder");
 
 /** Honest, data-backed reassurance chips for a frame. */
 function trust(p: Product): string[] {
@@ -50,6 +50,9 @@ function productFrame(p: Product): ReelFrame {
     video: p.video,
     price: p.price,
     oldPrice: p.oldPrice,
+    prices: p.prices,
+    oldPrices: p.oldPrices,
+    needsVariant: Boolean(p.variants?.length),
     producible: Boolean(p.producible),
     verse: VERSE.get(rootCategory(p.category)),
     trust: trust(p),

@@ -22,6 +22,8 @@ export interface OrderRecord {
   subtotal: number;
   delivery: number;
   total: number;
+  /** The hub returned a total but not authoritative line or shipping prices. */
+  summaryOnly?: boolean;
   paymentMethod: "mpesa" | "card" | "cash_on_delivery";
   deliveryMethod: "delivery" | "pickup";
   customer: { name: string; phone: string; church?: string };
@@ -39,11 +41,12 @@ export interface OrderRecord {
 
 const KEY = "bh-orders-v1";
 
-export function saveOrder(order: OrderRecord): void {
+export function saveOrder(order: OrderRecord): boolean {
   try {
     const all = getOrders().filter((o) => o.ref !== order.ref);
     localStorage.setItem(KEY, JSON.stringify([order, ...all].slice(0, 50)));
-  } catch { /* private mode etc. — receipt still shows via state */ }
+    return true;
+  } catch { return false; }
 }
 
 /** Upsert a batch of orders (from the hub) into local history, newest first.

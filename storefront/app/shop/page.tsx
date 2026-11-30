@@ -7,7 +7,7 @@ import { ProductCard } from "@/components/cards";
 import { getCatalog } from "@/lib/catalog";
 import { byPopularity, getInsights } from "@/lib/insights";
 import { getSiteContent } from "@/lib/theme";
-import type { Product } from "@/lib/products";
+import { hasKesPrice, type Product } from "@/lib/products";
 import { ROOT_CATEGORIES, categoryHref, rootCategory, type RootCategory } from "@/lib/categories";
 
 // Self-referencing canonical: /shop previously inherited the layout's "/"
@@ -46,7 +46,7 @@ const PRICE_BANDS = [
 ] as const;
 
 const AVAILABILITY = [
-  { key: "in", label: "In stock now", test: (p: Product) => !p.producible && p.inStock !== false && p.price > 0 },
+  { key: "in", label: "In stock now", test: (p: Product) => !p.producible && p.inStock !== false && hasKesPrice(p) },
   { key: "mto", label: "Made to measure", test: (p: Product) => Boolean(p.producible) },
 ] as const;
 
@@ -89,7 +89,7 @@ export default async function Shop({ searchParams }: { searchParams: Promise<Que
   const now: Query = { category: active ?? undefined, price: band?.key, avail: avail?.key, sort: sort || undefined };
 
   const inCategory = active ? all.filter((p) => rootCategory(p.category) === active) : all;
-  const inBand = (p: Product) => !band || (p.price > 0 && band.test(p.price));
+  const inBand = (p: Product) => !band || (hasKesPrice(p) && band.test(p.price));
   const isAvail = (p: Product) => !avail || avail.test(p);
   const filtered = inCategory.filter((p) => inBand(p) && isAvail(p));
 
@@ -98,7 +98,7 @@ export default async function Shop({ searchParams }: { searchParams: Promise<Que
       : sort === "price-asc" || sort === "price-desc"
         // Unpriced products ("price on request") go last either way.
         ? [...filtered].sort((a, b) =>
-          Number(a.price <= 0) - Number(b.price <= 0) || (sort === "price-asc" ? a.price - b.price : b.price - a.price))
+          Number(!hasKesPrice(a)) - Number(!hasKesPrice(b)) || (sort === "price-asc" ? a.price - b.price : b.price - a.price))
         : sort === "hot"
           // What the receipts say sells most leads; products the hub has no
           // ranking for follow in the old order (featured, clips, reviews).
@@ -166,7 +166,7 @@ export default async function Shop({ searchParams }: { searchParams: Promise<Que
 
           <h4>Shop by Price</h4>
           {PRICE_BANDS.map((b) => {
-            const n = inCategory.filter((p) => p.price > 0 && b.test(p.price) && isAvail(p)).length;
+            const n = inCategory.filter((p) => hasKesPrice(p) && b.test(p.price) && isAvail(p)).length;
             const on = band?.key === b.key;
             return (
               <Link className={`f-row cat-link${on ? " active" : ""}${n === 0 && !on ? " none" : ""}`} key={b.key}
