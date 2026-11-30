@@ -2,6 +2,7 @@
 
 import { ChangeEvent, ReactNode, createContext, useContext, useRef, useState } from "react";
 import type { Measurement, MeasurementProfile, MeasurementProfiles, MeasurementProfileVersions } from "@/lib/products";
+import { customMeasurementState } from "@/lib/measurementRules";
 
 /* Producible items are sold TWO ways (mirroring the shop floor):
      • Ready-made — standard sizes on the rack, ships today (stocked line)
@@ -30,6 +31,7 @@ export interface MeasureCtx {
   values: Record<string, string>;
   set: (name: string, v: string) => void;
   missing: string[];
+  customUnavailable: boolean;
   valid: boolean;
   touched: boolean;
   markTouched: () => void;
@@ -63,9 +65,8 @@ export function MeasureProvider({ template, profiles, versions, sizes = [], read
   const values = drafts[draftKey] ?? {};
   const profileVersion = profile ? versions?.[profile] : undefined;
 
-  const missing = selectedTemplate.filter((m) => m.required && !values[m.name]?.trim()).map((m) => m.name);
-
-  const valid = mode === "ready" ? (readyWithoutSize || size !== null) : (!profileRequired || (!!profile && profileChoices.includes(profile) && !!profileVersion)) && missing.length === 0;
+  const custom = customMeasurementState(selectedTemplate, profileChoices, profile, profileVersion, values);
+  const valid = mode === "ready" ? (readyWithoutSize || size !== null) : custom.valid;
 
   const ctx: MeasureCtx = {
     template: selectedTemplate, profile: profileRequired ? profile : null, profileVersion: profileRequired ? profileVersion : undefined, profileChoices,
@@ -75,7 +76,7 @@ export function MeasureProvider({ template, profiles, versions, sizes = [], read
     size, setSize,
     values,
     set: (name, v) => setDrafts((prev) => ({ ...prev, [draftKey]: { ...prev[draftKey], [name]: v } })),
-    missing, valid, touched,
+    missing: custom.missing, customUnavailable: custom.unavailable, valid, touched,
     markTouched: () => setTouched(true),
   };
 
@@ -220,6 +221,7 @@ export function MeasurementForm() {
             <b>Made to order — your measurements</b>
             <span>Sewn to these numbers in Nairobi · 5–7 days</span>
           </div>
+          {m.customUnavailable && <p className="m-warn" role="alert">Made-to-measure ordering is unavailable for this item right now. Please contact us for help.</p>}
           {m.profileChoices.length > 0 && <fieldset className="size-pick">
             <legend>Choose your measurement sheet</legend>
             <div className="size-pills">

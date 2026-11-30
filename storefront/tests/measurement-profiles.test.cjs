@@ -7,8 +7,33 @@ const ts = require('typescript');
 require.extensions['.ts'] = (module, file) => module._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), {compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022}}).outputText, file);
 process.env.NEXT_PUBLIC_HUB_API = 'https://example.invalid/api/v1';
 const {getCatalog, clearCatalogMemo} = require('../lib/catalog.ts');
-const {buildOnlineOrder, previewOnlineOrder} = require('../lib/hub.ts');
+const {buildOnlineOrder, previewOnlineOrder, submitOnlineOrder} = require('../lib/hub.ts');
 const {readCart, writeCartIfCurrent, CART_GENERATION_KEY} = require('../lib/checkoutGuard.ts');
+const {customMeasurementState} = require('../lib/measurementRules.ts');
+
+test('legacy empty sheet cannot be ordered, while an explicitly configured empty profile can', () => {
+  assert.deepEqual(customMeasurementState([], [], null, undefined, {}), {missing:[], unavailable:true, valid:false});
+  assert.equal(customMeasurementState([], ['men'], null, undefined, {}).valid, false);
+  assert.equal(customMeasurementState([], ['men'], 'men', undefined, {}).valid, false);
+  assert.deepEqual(customMeasurementState([], ['men'], 'men', 'a'.repeat(64), {}), {missing:[], unavailable:false, valid:true});
+  const fields = [{name:'Neck',required:true}];
+  assert.equal(customMeasurementState(fields, [], null, undefined, {}).valid, false);
+  assert.equal(customMeasurementState(fields, [], null, undefined, {Neck:'15'}).valid, true);
+});
+
+test('only the explicit pre-write stale-sheet code permits safe cart recovery', async () => {
+  const draft = {country_code:'KE',customer:{first_name:'A',last_name:'B',phone:'1'},checkout:{delivery_method:'pickup',payment_method:'mpesa'},items:[]};
+  let notified = false;
+  global.fetch = async () => ({ok:false,status:409,json:async()=>({code:'MEASUREMENT_SHEET_CHANGED'})});
+  assert.equal(await previewOnlineOrder(draft, () => { notified = true; }), null);
+  assert.equal(notified,true);
+  assert.deepEqual(await submitOnlineOrder(draft,'request'),{status:'measurement_sheet_changed'});
+  global.fetch = async () => ({ok:false,status:409,json:async()=>({code:'OTHER_CONFLICT'})});
+  notified = false;
+  assert.equal(await previewOnlineOrder(draft, () => { notified = true; }), null);
+  assert.equal(notified,false);
+  assert.deepEqual(await submitOnlineOrder(draft,'request'),{status:'unknown'});
+});
 
 test('public catalogue preserves separate profiles and versions on parent and variants, including configured empty sheets', async () => {
   const profiles = {men: [{name:'Neck',unit:'Inches',required:true}], ladies: []};
