@@ -121,6 +121,8 @@ export const oldPriceFor = (p: Pick<Product, "oldPrice" | "oldPriceUsd" | "oldPr
   return amount != null && Number.isFinite(amount) && amount > 0 ? amount : undefined;
 };
 
+export const hasKesPrice = (p: Pick<Product, "price" | "priceUsd" | "prices">) => priceFor(p, "KES") !== undefined;
+
 /** A variable product must be selected on its detail page before adding it. */
 export const needsVariantSelection = (p: Pick<Product, "variants">) => Boolean(p.variants?.length);
 

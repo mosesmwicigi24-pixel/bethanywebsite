@@ -150,3 +150,15 @@ test('an explicit zero promotional effective price is valid only with a positive
   assert.equal(priceFor(item,'USD'),undefined);
   assert.deepEqual(cartPrices([{slug:item.slug,qty:2}], slug => catalog.find(x=>x.slug===slug)), {KES:0});
 });
+
+test('a variant currency row cannot supply a missing parent product price', async () => {
+  const parent = {...product, product_type:'simple', prices:[
+    {...row('KES', 1000),product_variant_id:null},
+    {...row('USD', 1),product_variant_id:77},
+  ]};
+  global.fetch = async () => ({ok:true,json:async()=>({data:[parent],last_page:1})});
+  clearCatalogMemo();
+  const item = (await getCatalog()).find(x=>x.slug==='collar');
+  assert.equal(priceFor(item,'KES'),1000);
+  assert.equal(priceFor(item,'USD'),undefined);
+});

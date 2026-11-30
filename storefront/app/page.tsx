@@ -13,7 +13,7 @@ import { reviewsFrom, HOME_REVIEWS, GOOGLE_REVIEWS_URL } from "@/lib/reviews";
 import { getSiteContent } from "@/lib/theme";
 import { categoryHref } from "@/lib/categories";
 import { SITE } from "@/lib/site";
-import { flagshipSlug, priceFor, type Product } from "@/lib/products";
+import { flagshipSlug, priceFor, hasKesPrice, type Product } from "@/lib/products";
 
 export const revalidate = 300;
 
@@ -38,7 +38,7 @@ export default async function Home() {
   // Best sellers: what the receipts say sells most (photographed, priced),
   // then the curated flagships for any place the sales history can't fill.
   const sold = pick(...insights.popular)
-    .filter((p) => p.price > 0 && Boolean(p.img) && !p.img.includes("placeholder"));
+    .filter((p) => hasKesPrice(p) && Boolean(p.img) && !p.img.includes("placeholder"));
   const bestSellers = topUp(
     [...new Set([...sold, ...pick(chalice, "preaching-gown-843glv9rc", "altar-wine", "pectoral-cross")])], 4);
   // ---- The opening reel: "All" plus a story ring per department.
@@ -51,7 +51,7 @@ export default async function Home() {
   // ---- Tablet/desktop slider: designed wide photos of real Bethany pieces;
   // titles and "From" prices come live from the catalogue.
   const live = (slug: string) => catalog.find((p) => p.slug === slug);
-  const gowns = catalog.filter((p) => /gown/i.test(p.name) && p.price > 0);
+  const gowns = catalog.filter((p) => /gown/i.test(p.name) && hasKesPrice(p));
   const fromGown = gowns.length ? Math.min(...gowns.map((p) => p.price)) : undefined;
   const fromGownPrices = Object.fromEntries((["KES", "USD", "ZMW"] as const).flatMap((code) => {
     const prices = gowns.map((p) => priceFor(p, code)).filter((p): p is number => p !== undefined);

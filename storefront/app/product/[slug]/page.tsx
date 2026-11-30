@@ -59,7 +59,7 @@ export async function generateMetadata(
   // The description is the SERP pitch: lead with the live price (refreshes
   // with the catalog via ISR), close with the delivery + payment promise —
   // the two facts Kenyan "price"/"near me" searchers are deciding on.
-  const priceBit = p.price > 0
+  const priceBit = p.prices?.KES !== undefined || (!p.prices && p.price > 0)
     ? `${p.variants?.length ? "From " : ""}KES ${Math.round(p.price).toLocaleString("en-KE")} · `
     : "";
   const pitch = " · Same-day Nairobi delivery — M-Pesa & card.";

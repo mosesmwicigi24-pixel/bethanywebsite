@@ -337,7 +337,7 @@ export default function HomeReel({ shelves }: { shelves: ReelShelf[] }) {
                   <Link href={fr.href} tabIndex={cur ? 0 : -1}>{headline(fr.title)}</Link>
                 </h2>
                 {fr.sub ? <p className="reel-sub">{fr.sub}</p> : null}
-                {fr.price ? (
+                {fr.price !== undefined && (fr.price > 0 || fr.prices?.KES === 0) ? (
                   <div className="reel-price">
                     <b><Money prices={fr.prices} kes={fr.price} /></b>
                     <OldMoney prices={fr.oldPrices} />
