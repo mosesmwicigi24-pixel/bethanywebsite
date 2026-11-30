@@ -249,7 +249,7 @@ function Studio({ product, preselect, sku }: { product: Product; preselect?: str
 }
 
 function cheapest(variants: VariantOption[]): VariantOption | undefined {
-  const priced = variants.filter((v) => v.price > 0);
+  const priced = variants.filter((v) => v.prices?.KES !== undefined || (!v.prices && v.price > 0));
   const pool = priced.length ? priced : variants;
   return pool.reduce<VariantOption | undefined>((a, b) => (!a || b.price < a.price ? b : a), undefined);
 }

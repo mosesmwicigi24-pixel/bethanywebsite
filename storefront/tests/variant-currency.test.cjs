@@ -136,3 +136,17 @@ test('a second tab cannot mutate a cart while checkout holds the shared lock', a
   assert.equal(updated.status, 'updated');
   assert.equal(readCart(storage, 'initial').length, 2);
 });
+
+
+test('an explicit zero promotional effective price is valid only with a positive regular price', async () => {
+  const free = {...row('KES',1000,0),effective_price:0};
+  const invalid = {...row('USD',0),effective_price:0};
+  global.fetch = async (url) => ({ok:true,json:async()=> String(url).includes('/variants') ? {data:[{...variants[0],prices:[free,invalid]}]} : {data:[product],last_page:1}});
+  clearCatalogMemo();
+  const catalog = await getCatalog();
+  const item = catalog.find(x => x.slug === 'collar--v11');
+  assert.equal(priceFor(item,'KES'),0);
+  assert.equal(oldPriceFor(item,'KES'),1000);
+  assert.equal(priceFor(item,'USD'),undefined);
+  assert.deepEqual(cartPrices([{slug:item.slug,qty:2}], slug => catalog.find(x=>x.slug===slug)), {KES:0});
+});

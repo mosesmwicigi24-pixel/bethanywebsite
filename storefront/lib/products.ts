@@ -114,7 +114,7 @@ export const formatMoney = (n: number, c: Currency) =>
 /** Only display amounts supplied in the relevant currency; do not guess FX. */
 export const priceFor = (p: Pick<Product, "price" | "priceUsd" | "prices">, c: Currency): number | undefined => {
   const amount = p.prices ? p.prices[c] : c === "KES" ? p.price : c === "USD" ? p.priceUsd : undefined;
-  return amount != null && Number.isFinite(amount) && amount > 0 ? amount : undefined;
+  return amount != null && Number.isFinite(amount) && (p.prices ? amount >= 0 : amount > 0) ? amount : undefined;
 };
 export const oldPriceFor = (p: Pick<Product, "oldPrice" | "oldPriceUsd" | "oldPrices">, c: Currency): number | undefined => {
   const amount = p.oldPrices ? p.oldPrices[c] : c === "KES" ? p.oldPrice : c === "USD" ? p.oldPriceUsd : undefined;

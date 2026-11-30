@@ -8,7 +8,7 @@ import { formatMoney, oldPriceFor, priceFor, type CurrencyPrices, type Product }
 export function Money({ kes, usd, zmw, prices, quantity = 1 }: { kes?: number; usd?: number; zmw?: number; prices?: CurrencyPrices; quantity?: number }) {
   const { currency } = useCurrency();
   const value = prices ? prices[currency] : currency === "KES" ? kes : currency === "USD" ? usd : zmw;
-  return <>{value !== undefined && Number.isFinite(value) && value > 0 ? formatMoney(value * quantity, currency) : "Price unavailable"}</>;
+  return <>{value !== undefined && Number.isFinite(value) && (prices ? value >= 0 : value > 0) ? formatMoney(value * quantity, currency) : "Price unavailable"}</>;
 }
 
 /** Optional crossed-out value; omit it when no sale exists in this currency. */

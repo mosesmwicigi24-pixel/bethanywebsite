@@ -69,7 +69,8 @@ const priceOf = (rows: HubPrice[] | undefined, code: string): number | undefined
   const row = rows?.find((p) => p.currency_code === code);
   if (row?.effective_price === undefined || row.effective_price === null) return undefined;
   const value = Number(row.effective_price);
-  return Number.isFinite(value) && value > 0 ? value : undefined;
+  const regular = Number(row.regular_price);
+  return Number.isFinite(regular) && regular > 0 && Number.isFinite(value) && value >= 0 && value <= regular ? value : undefined;
 };
 const oldPriceOf = (rows: HubPrice[] | undefined, code: string): number | undefined => {
   const row = rows?.find((p) => p.currency_code === code);
@@ -299,7 +300,7 @@ export async function getCatalog(): Promise<Product[]> {
       // and shows the "from" (cheapest) price on the shop card.
       const opts = variants.map((v) => toVariantOption(hp, v));
       const parent = toProduct(hp);
-      const priced = opts.filter((o) => o.price > 0);
+      const priced = opts.filter((o) => o.prices?.KES !== undefined);
       const cheapest = priced.length
         ? priced.reduce((a, b) => (b.price < a.price ? b : a))
         : opts[0];
