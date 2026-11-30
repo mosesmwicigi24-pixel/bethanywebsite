@@ -286,3 +286,40 @@ test('only identified pre-controller throttling permits clearing its fresh attem
   assert.equal(claimCoordinatedCheckout(storage,guard,'initial',[],'replacement'),'pending');
   assert.equal(pending,'ambiguous');
 });
+
+test('numeric-keyed Hub price collections preserve variant and parent prices without guessing', async () => {
+  const parent = {...product, product_type:'simple', slug:'simple', prices:{
+    0:{...row('KES',1000),product_variant_id:null},
+    2:{...row('USD',10),product_variant_id:null},
+    4:{...row('ZMW',140),product_variant_id:77},
+    other:{...row('ZMW',999),product_variant_id:null},
+  }};
+  const sparse = {...variants[0], prices:{0:row('KES',1000,900),2:row('USD',10,9),5:row('ZMW',140,126),bad:{currency_code:'USD'}}};
+  global.fetch=async url=>({ok:true,json:async()=>String(url).includes('/variants')?{data:[sparse]}:{data:[product,parent],last_page:1}});
+  clearCatalogMemo();
+  const catalog=await getCatalog();
+  const item=catalog.find(x=>x.slug==='collar--v11');
+  assert.deepEqual(item.prices,{KES:900,USD:9,ZMW:126});
+  assert.deepEqual(item.oldPrices,{KES:1000,USD:10,ZMW:140});
+  const simple=catalog.find(x=>x.slug==='simple');
+  assert.deepEqual(simple.prices,{KES:1000,USD:10});
+  assert.equal(priceFor(simple,'ZMW'),undefined);
+  assert.equal(catalog.find(x=>x.slug==='collar').variants[0].prices.ZMW,126);
+});
+
+test('malformed money values never become valid prices, including accidental free prices', async () => {
+  for (const bad of [false, true, '', '   ', 'not-a-price', {}, [], Infinity, NaN]) {
+    for (const field of ['regular_price','effective_price']) {
+      const price = {...row('KES',1000),[field]:bad};
+      global.fetch=async url=>({ok:true,json:async()=>String(url).includes('/variants')?{data:[{...variants[0],prices:[price]}]}:{data:[product],last_page:1}});
+      clearCatalogMemo();
+      const item=(await getCatalog()).find(x=>x.slug==='collar--v11');
+      assert.equal(priceFor(item,'KES'),undefined,`${field}: ${String(bad)}`);
+    }
+  }
+  const malformedParent={...product,product_type:'simple',slug:'simple-missing-owner',prices:[{currency_code:'KES',regular_price:'1000',effective_price:'900'}]};
+  global.fetch=async()=>({ok:true,json:async()=>({data:[malformedParent],last_page:1})});
+  clearCatalogMemo();
+  const item=(await getCatalog()).find(x=>x.slug==='simple-missing-owner');
+  assert.equal(priceFor(item,'KES'),undefined);
+});
