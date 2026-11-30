@@ -260,3 +260,29 @@ test('a timed-out queued IDB request cannot run a late cart mutation', async () 
     global.clearTimeout=oldClearTimeout;
   }
 });
+
+test('only identified pre-controller throttling permits clearing its fresh attempt', async () => {
+  const {claimCoordinatedCheckout,clearCoordinatedCheckoutClaim} = require('../lib/checkoutGuard.ts');
+  const draft={country_code:'KE',customer:{first_name:'A',last_name:'B',phone:'1'},checkout:{delivery_method:'pickup',payment_method:'card'},items:[]};
+  const data=new Map();
+  const storage={getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)};
+  writeCartIfCurrent(storage,'initial',[]);
+  let pending=null;
+  const guard={get pending(){return pending},setPending:id=>{pending=id}};
+  assert.equal(claimCoordinatedCheckout(storage,guard,'initial',[],'fresh'),'claimed');
+  global.fetch=async()=>({ok:false,status:429,json:async()=>({code:'CHECKOUT_THROTTLED',retry_after_seconds:21})});
+  assert.deepEqual(await submitOnlineOrder(draft,'fresh','token'),{status:'rate_limited',retryAfterSeconds:21});
+  assert.throws(()=>clearCoordinatedCheckoutClaim(storage,guard,'different'));
+  assert.equal(pending,'fresh');
+  clearCoordinatedCheckoutClaim(storage,guard,'fresh');
+  assert.equal(pending,null);
+  assert.equal(claimCoordinatedCheckout(storage,guard,'initial',[],'ambiguous'),'claimed');
+  global.fetch=async()=>({ok:false,status:429,json:async()=>({message:'Too many requests'})});
+  assert.equal((await submitOnlineOrder(draft,'ambiguous','token')).status,'unknown');
+  global.fetch=async()=>({ok:false,status:429,json:async()=>({code:'OTHER_THROTTLE'})});
+  assert.equal((await submitOnlineOrder(draft,'ambiguous','token')).status,'unknown');
+  global.fetch=async()=>({ok:false,status:429,json:async()=>{throw Error('invalid body')}});
+  assert.equal((await submitOnlineOrder(draft,'ambiguous','token')).status,'unknown');
+  assert.equal(claimCoordinatedCheckout(storage,guard,'initial',[],'replacement'),'pending');
+  assert.equal(pending,'ambiguous');
+});

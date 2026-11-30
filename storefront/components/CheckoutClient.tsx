@@ -119,11 +119,13 @@ export default function CheckoutClient() {
     setOrderError("");
     const live = await submitOnlineOrder(draft, requestId, quote.token);
     if (live.status !== "confirmed") {
-      if (live.status === "rejected" || live.status === "price_changed") {
+      if (live.status === "rejected" || live.status === "price_changed" || live.status === "rate_limited") {
         await coordinateCart((guard) => clearCoordinatedCheckoutClaim(localStorage, guard, requestId));
         if (live.status === "price_changed") {
           setReview(null);
           setOrderError("The price or quote changed. Please review a new quote before placing your order.");
+        } else if (live.status === "rate_limited") {
+          setOrderError(`Too many checkout attempts. Please wait about ${live.retryAfterSeconds} seconds, then try again.`);
         } else setOrderError("Your order was not accepted. Please check the details or contact us for help.");
       } else {
         setOrderError("We could not confirm whether your order was placed. Please contact us before trying again to avoid a duplicate.");

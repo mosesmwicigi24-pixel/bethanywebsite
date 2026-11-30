@@ -125,6 +125,7 @@ export type OrderSubmission =
   | { status: "confirmed"; orderNumber: string; total: number; currency: Currency; paymentLink?: string; paymentToken?: string }
   | { status: "rejected" }
   | { status: "price_changed" }
+  | { status: "rate_limited"; retryAfterSeconds: number }
   | { status: "unknown" };
 
 function orderPayload(draft: OnlineOrderDraft) {
@@ -208,6 +209,17 @@ export async function submitOnlineOrder(draft: OnlineOrderDraft, requestId: stri
       body: JSON.stringify(body),
     });
     if (!r.ok) {
+      // Only the Hub's explicitly identified pre-controller limiter proves
+      // that this fresh submission was not processed. A generic 429 may come
+      // from a proxy or a later stage and remains an uncertain outcome.
+      if (r.status === 429) {
+        const data = await r.json().catch(() => null);
+        if (data?.code === "CHECKOUT_THROTTLED") {
+          const retry = Number(data.retry_after_seconds);
+          const retryAfterSeconds = Number.isFinite(retry) && retry > 0 ? Math.min(Math.ceil(retry), 3600) : 60;
+          return { status: "rate_limited", retryAfterSeconds };
+        }
+      }
       if (r.status === 422 && quoteToken) {
         const data = await r.json().catch(() => null);
         if (data?.code === "PRICE_CHANGED") return { status: "price_changed" };
