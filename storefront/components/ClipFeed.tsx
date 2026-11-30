@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useCart } from "@/lib/cart";
+import { useWishlist } from "@/lib/wishlist";
 import { Money } from "./Money";
 import { CartIcon } from "./icons";
 
@@ -44,7 +45,8 @@ export default function ClipFeed({ items }: { items: ClipItem[] }) {
     () => window.matchMedia("(prefers-reduced-motion:reduce)").matches,
     () => false,
   );
-  const [saved, setSaved] = useState<Record<string, boolean>>({});
+  // Saved items are one list site-wide (lib/wishlist.ts).
+  const wishlist = useWishlist();
   const [added, setAdded] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -187,10 +189,10 @@ export default function ClipFeed({ items }: { items: ClipItem[] }) {
                 </div>
 
                 <div className="clip-rail">
-                  <button type="button" aria-label={saved[it.slug] ? "Remove from wishlist" : "Save to wishlist"} aria-pressed={Boolean(saved[it.slug])}
-                    className={saved[it.slug] ? "on" : ""}
-                    onClick={(e) => { e.stopPropagation(); setSaved((s) => ({ ...s, [it.slug]: !s[it.slug] })); }}>
-                    {saved[it.slug] ? "♥" : "♡"}<span>Save</span>
+                  <button type="button" aria-label={wishlist.has(it.slug) ? "Remove from saved items" : "Save"} aria-pressed={wishlist.has(it.slug)}
+                    className={wishlist.has(it.slug) ? "on" : ""}
+                    onClick={(e) => { e.stopPropagation(); wishlist.toggle(it.slug); }}>
+                    {wishlist.has(it.slug) ? "♥" : "♡"}<span>Save</span>
                   </button>
                   <button type="button" aria-label="Share" onClick={(e) => { e.stopPropagation(); share(it); }}>
                     <svg viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5" /></svg><span>Share</span>

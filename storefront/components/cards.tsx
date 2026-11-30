@@ -49,7 +49,7 @@ export function ProductCard({ p }: { p: Product }) {
         </span>
         {p.reviews > 0 && <span className="rating"><Stars p={p} /></span>}
       </Link>
-      <QuickActions />
+      <QuickActions slug={p.slug} name={p.name} />
       <h3><Link href={href}>{p.name}</Link></h3>
       {priced ? (
         <div className="price">

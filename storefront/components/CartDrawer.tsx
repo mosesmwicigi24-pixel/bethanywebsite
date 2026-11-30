@@ -71,7 +71,7 @@ export default function CartDrawer() {
                   <img src={p.img} alt="" />
                 </Link>
                 <div className="minw0" style={{ flex: 1 }}>
-                  <b>{p.short}</b>
+                  <b>{p.name}</b>
                   <span className="muted-cap"><Money kes={p.price} usd={p.priceUsd} /></span>
                   {i.measurements && (
                     <span className="mto-chip">✂ Made to order · measurements attached</span>

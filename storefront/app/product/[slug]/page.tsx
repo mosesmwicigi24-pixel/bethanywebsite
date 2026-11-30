@@ -22,7 +22,7 @@ import ProductStudio from "@/components/ProductStudio";
 import { getCatalog, getProductBySlug } from "@/lib/catalog";
 import { getSiteContent } from "@/lib/theme";
 import { getProductReviews } from "@/lib/hub";
-import { bySlug as curatedBySlug } from "@/lib/products";
+import { bySlug as curatedBySlug, isFlagshipSlug } from "@/lib/products";
 import { SITE } from "@/lib/site";
 import { rootCategory, categoryHref } from "@/lib/categories";
 import { GUIDES_FOR_ROOT, guideBySlug } from "@/lib/guides";
@@ -152,7 +152,7 @@ export default async function ProductPage(
   const others = related.filter((x) => x.category !== parent.category);
   // Photographed products first — a placeholder tile reads as a gap in the shelf.
   const photographed = (q: { img: string }) => Boolean(q.img) && !q.img.includes("placeholder");
-  const isFlagship = parent.slug === "chalice-royale";
+  const isFlagship = isFlagshipSlug(parent.slug);
   // What the receipts say sells with this product (empty when unknown).
   const soldWith = (await getInsights()).together[hubSlug(parent)] ?? [];
   // The bundle box: this product plus one or two real catalogue partners —
@@ -327,7 +327,7 @@ export default async function ProductPage(
         )}
       </div>
 
-      <ProductRail eyebrow="Complete the altar" title="You May Also Like" products={also} small tight className="pdp-related" />
+      <ProductRail eyebrow="Complete the altar" title="You May Also Like" products={also} small tight compact className="pdp-related" />
 
         {(GUIDES_FOR_ROOT[rootCategory(parent.category)] ?? []).length > 0 && (
           <section className="cat-related wrap">

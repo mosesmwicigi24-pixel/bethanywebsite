@@ -1,9 +1,13 @@
 import Link from "next/link";
 import Rail from "./Rail";
-import { MiniCard } from "./cards";
+import { MiniCard, ProductCard } from "./cards";
 import type { Product } from "@/lib/products";
 
-/** A titled horizontal product carousel — used on home, product pages, etc. */
+/** A titled horizontal product carousel — used on home, product pages, etc.
+    Its cards are the catalogue's own (photo, name, price, one button), so a
+    product looks and behaves the same in a row as it does in the shop grid.
+    `compact` keeps the small, button-less card of the product page's
+    "You May Also Like" shelf. */
 export default function ProductRail({
   title,
   products,
@@ -11,6 +15,7 @@ export default function ProductRail({
   href = "/shop",
   small = false,
   tight = false,
+  compact = false,
   eyebrow,
   className = "",
 }: {
@@ -20,6 +25,7 @@ export default function ProductRail({
   href?: string;
   small?: boolean;
   tight?: boolean;
+  compact?: boolean;
   /** small tracked label above the title */
   eyebrow?: string;
   className?: string;
@@ -34,7 +40,9 @@ export default function ProductRail({
         {cta && <Link href={href}>{cta} →</Link>}
       </div>
       <Rail navInWrap>
-        {products.map((p) => <MiniCard key={p.slug} p={p} />)}
+        {products.map((p) => compact
+          ? <MiniCard key={p.slug} p={p} />
+          : <div className="rail-card" key={p.slug}><ProductCard p={p} /></div>)}
       </Rail>
     </section>
   );

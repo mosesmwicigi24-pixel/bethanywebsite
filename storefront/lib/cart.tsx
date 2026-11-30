@@ -4,6 +4,7 @@ import { ReactNode, createContext, useCallback, useContext, useEffect, useMemo, 
 import { useCatalog } from "./catalogClient";
 import { cartToken, postInterest, neemaSession } from "./interest";
 import { track } from "./analytics";
+import { externalId } from "./products";
 
 export interface CartItem {
   /** unique line key — producible items with measurements get their own line */
@@ -68,7 +69,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     track("add_to_cart", {
       currency: "KES",
       value: (p?.price ?? 0) * qty,
-      items: [{ item_id: slug, item_name: p?.name, price: p?.price, quantity: qty, item_variant: size }],
+      items: [{ item_id: externalId(slug), item_name: p?.name, price: p?.price, quantity: qty, item_variant: size }],
     });
     setItems((prev) => {
       if (measurements && Object.keys(measurements).length > 0) {

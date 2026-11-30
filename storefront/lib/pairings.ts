@@ -46,7 +46,9 @@ const NONE: Bundle = { partners: [], fromSales: false };
  * on the same receipts as `p`, strongest first (empty when unknown).
  */
 export function boughtWith(p: Product, catalog: Product[], soldWith: string[] = []): Bundle {
-  if (p.variantId || p.variants?.length || p.producible || p.price <= 0) return NONE;
+  // "Add all" must be able to add the product itself — so not a variant, a
+  // made-to-measure piece, an unpriced one, or one that is sold out.
+  if (p.variantId || p.variants?.length || p.producible || p.price <= 0 || p.inStock === false) return NONE;
 
   // 1. What customers really bought with it — photographed first, then by
   //    how often they share a receipt (the feed's order; sort is stable).

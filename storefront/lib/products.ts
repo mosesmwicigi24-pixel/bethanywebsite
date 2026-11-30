@@ -99,13 +99,23 @@ export type Currency = "KES" | "USD" | "ZMW";
     stated rates: USD = KES ÷ 100, Kwacha = KES ÷ 5. */
 export const CURRENCY_RATE: Record<Currency, number> = { KES: 1, USD: 1 / 100, ZMW: 1 / 5 };
 
-/** A base-KES amount converted into a display currency (rounded). */
-export const convert = (kes: number, c: Currency) => Math.round(kes * CURRENCY_RATE[c]);
+/** A base-KES amount converted into a display currency: whole units, as the
+    shop has always shown — except below one unit, where rounding would print
+    a real price as "$0" (a KES 10 communion cup is $0.10, not free). Those
+    keep their cents. */
+export const convert = (kes: number, c: Currency) => {
+  const v = kes * CURRENCY_RATE[c];
+  return Math.abs(v) > 0 && Math.abs(v) < 1 ? Math.round(v * 100) / 100 : Math.round(v);
+};
+
+/** Thousands separators; two decimals only when the amount has cents. */
+const digits = (n: number, locale: string) =>
+  n.toLocaleString(locale, Number.isInteger(n) ? undefined : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** Format an amount already expressed in currency c. */
 export const formatMoney = (n: number, c: Currency) =>
-  c === "USD" ? `$${n.toLocaleString("en-US")}`
-    : c === "ZMW" ? `K ${n.toLocaleString("en-KE")}`
+  c === "USD" ? `$${digits(n, "en-US")}`
+    : c === "ZMW" ? `K ${digits(n, "en-KE")}`
       : formatKES(n);
 
 export const priceFor = (p: Product, c: Currency) => convert(p.price, c);
@@ -117,9 +127,28 @@ export const badgeLabel: Record<Badge, { text: string; cls: string }> = {
   exclusive: { text: "Store Exclusive", cls: "tag-navy" },
 };
 
+/* The flagship chalice's web address. "chalice-royale" was a working title
+   from the first build and matches nothing the shop calls the piece; the hub
+   renames it to its real name. Both are understood here so the storefront is
+   right before and after that rename — the curated story, the homepage and
+   the menu follow whichever address the catalogue has. */
+export const FLAGSHIP_SLUG = "golden-chalice-cup-with-paten-set";
+export const FLAGSHIP_OLD_SLUG = "chalice-royale";
+export const isFlagshipSlug = (slug: string) => slug === FLAGSHIP_SLUG || slug === FLAGSHIP_OLD_SLUG;
+/** The chalice's address in this catalogue (the new one once the hub has it). */
+export const flagshipSlug = (catalog: { slug: string }[]) =>
+  catalog.some((p) => p.slug === FLAGSHIP_SLUG) || !catalog.some((p) => p.slug === FLAGSHIP_OLD_SLUG)
+    ? FLAGSHIP_SLUG : FLAGSHIP_OLD_SLUG;
+/** The id a product is known by OUTSIDE the site — Google's product feed and
+    analytics events. It stays put when the web address moves, so the rename
+    does not turn the chalice into a "new" product in Merchant Center or split
+    its history in two. */
+export const externalId = (slug: string) => (slug === FLAGSHIP_SLUG ? FLAGSHIP_OLD_SLUG : slug);
+const curatedKey = (slug: string) => (slug === FLAGSHIP_OLD_SLUG ? FLAGSHIP_SLUG : slug);
+
 export const products: Product[] = [
   {
-    slug: "chalice-royale",
+    slug: FLAGSHIP_SLUG,
     tagline: "Set Apart for the Sacred",
     gallery: ["/products/Chalice_Cup.jpg", "/products/Chalice_Cup21.jpg", "/products/gold-wares.jpg", "/products/gold0_72.jpg"],
     video: "/products/video/chalice-royale.mp4",
@@ -475,12 +504,12 @@ export const products: Product[] = [
   },
 ];
 
-export const bySlug = (slug: string) => products.find((p) => p.slug === slug);
+export const bySlug = (slug: string) => products.find((p) => p.slug === curatedKey(slug));
 export const byCategory = (cat: string) => products.filter((p) => p.category === cat);
 
 /** Curated design overlay, keyed by hub slug. lib/catalog.ts layers this
     on top of the live hub product so flagship items keep their rich
     photography, chips, taglines and "closer look" stories. */
 export const curated: Record<string, Product> = Object.fromEntries(
-  products.map((p) => [p.slug, p]),
+  products.flatMap((p) => (p.slug === FLAGSHIP_SLUG ? [[p.slug, p], [FLAGSHIP_OLD_SLUG, p]] : [[p.slug, p]])),
 );

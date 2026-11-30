@@ -130,6 +130,14 @@ export const SLUG_REDIRECTS: Record<string, string> = {
   "rectangle-stainless-steel-communion-tray": "silver-communion-tray",
 };
 
+/** Renames still on their way from the hub. Unlike SLUG_REDIRECTS these are
+    followed only once the old slug has left the catalogue (resolveLegacySlug
+    checks liveness first), so an entry is safe to ship BEFORE the hub rename:
+    the old page keeps working until the moment it moves, then redirects. */
+export const SLUG_RENAMES: Record<string, string> = {
+  "chalice-royale": "golden-chalice-cup-with-paten-set",
+};
+
 /** Resolve a dead product slug to a live one, or null when it should 404.
     Walks the map plus the old site's slug patterns, one step per round:
     map hop → strip "--v{id}" (variant) → strip "-{9 junk chars}" →
@@ -142,7 +150,7 @@ export function resolveLegacySlug(
   let cur = slug;
   for (let i = 0; i < 8; i++) {
     if (isLive(cur)) return cur === slug ? null : cur;
-    const mapped = SLUG_REDIRECTS[cur];
+    const mapped = SLUG_REDIRECTS[cur] ?? SLUG_RENAMES[cur];
     if (mapped) { cur = mapped; continue; }
     let next = cur.replace(/--v\d+$/, "");
     if (next === cur) next = cur.replace(/-[a-z0-9]{9}$/, "");

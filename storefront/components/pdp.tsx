@@ -6,6 +6,7 @@ import { useCart } from "@/lib/cart";
 import { useMeasure } from "./measure";
 import { Money } from "./Money";
 import { openNeema } from "@/lib/ui-events";
+import { useWishlist } from "@/lib/wishlist";
 
 /* Client-side pieces of the product page. */
 
@@ -267,7 +268,9 @@ export function StickyChrome({ name, sku, kes, usd, img, slug, variant, inStock 
   const router = useRouter();
   const measure = useMeasure();
   const tryAdd = useTryAdd(slug);
-  const [saved, setSaved] = useState(false);
+  // Saved items are one list site-wide (lib/wishlist.ts), keyed by the page's slug.
+  const wishlist = useWishlist();
+  const saved = wishlist.has(slug);
   const modeLook = !measure ? (inStock === false ? "Out of stock" : "In stock · ships today")
     : measure.mode === "ready" ? (measure.size ? `Ready-made · ${measure.size}` : "Ready-made")
     : "Made to measure";
@@ -314,7 +317,7 @@ export function StickyChrome({ name, sku, kes, usd, img, slug, variant, inStock 
               <img src="/brand/mark-gold.png" alt="" />
             </button>
             <button className="pill pill-ghost bb-add" onClick={tryAdd}>Add to cart</button>
-            <button className="pill pill-ghost bb-save" aria-pressed={saved} onClick={() => setSaved((v) => !v)}>{saved ? "♥ Saved" : "♡ Save"}</button>
+            <button className="pill pill-ghost bb-save" aria-pressed={saved} onClick={() => wishlist.toggle(slug)}>{saved ? "♥ Saved" : "♡ Save"}</button>
             <button className="pill pill-gold" onClick={() => { if (tryAdd()) router.push("/checkout"); }}>Buy now</button>
           </div>
         </div>

@@ -98,6 +98,7 @@ export default function TabBar() {
           <div className="bsheet-links">
             <Link href="/clips" onClick={() => setSheet(false)}><i>▶</i>Watch clips</Link>
             <Link href="/shop" onClick={() => setSheet(false)}><i>✦</i>All products</Link>
+            <Link href="/saved" onClick={() => setSheet(false)}><i>♡</i>Saved items</Link>
             <Link href="/orders" onClick={() => setSheet(false)}><i>⟳</i>Track order</Link>
             <a href={SITE.whatsapp} target="_blank" rel="noopener"><i>☏</i>WhatsApp us</a>
           </div>

@@ -7,7 +7,7 @@ import { Money } from "./Money";
 import { useCart, FREE_DELIVERY_AT, DELIVERY_FEE } from "@/lib/cart";
 import { countryForPhone } from "@/lib/currency";
 import { useCurrency } from "@/lib/currency";
-import { formatMoney, type Currency } from "@/lib/products";
+import { externalId, formatMoney, type Currency } from "@/lib/products";
 import { useCatalog } from "@/lib/catalogClient";
 import { buildOnlineOrder, measurementsToNote, submitOnlineOrder } from "@/lib/hub";
 import { saveOrder } from "@/lib/orders";
@@ -75,7 +75,7 @@ export default function CheckoutClient() {
     track("begin_checkout", {
       currency,
       value: total,
-      items: items.map((i) => ({ item_id: i.slug, quantity: i.qty, item_variant: i.size })),
+      items: items.map((i) => ({ item_id: externalId(i.slug), quantity: i.qty, item_variant: i.size })),
     });
   }, [hydrated, items, currency, total]);
 
@@ -99,7 +99,7 @@ export default function CheckoutClient() {
       items: items.map((i) => {
         const pr = bySlug(i.slug);
         return {
-          item_id: i.slug,
+          item_id: externalId(i.slug),
           item_name: pr?.name,
           price: pr ? (currency === "KES" ? pr.price : pr.priceUsd) : undefined,
           quantity: i.qty,
@@ -266,7 +266,7 @@ export default function CheckoutClient() {
               <div key={i.key}>
                 <div className="co-item">
                   <span className="im"><img src={p.img} alt="" /><i>{i.qty}</i></span>
-                  <span className="minw0"><b>{p.short}</b>
+                  <span className="minw0"><b>{p.name}</b>
                     {i.measurements && <span className="muted-cap">✂ Made to order</span>}
                     {i.size && <span className="muted-cap">Size {i.size} · ready-made</span>}
                   </span>

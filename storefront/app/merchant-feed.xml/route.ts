@@ -1,4 +1,5 @@
 import { getCatalog } from "@/lib/catalog";
+import { externalId } from "@/lib/products";
 import { abs } from "@/lib/seo";
 import { SITE } from "@/lib/site";
 
@@ -30,7 +31,7 @@ export async function GET() {
       const [primary, ...extra] = raster.map(abs);
       const availability = p.inStock === false ? "out_of_stock" : "in_stock";
       return `  <item>
-    <g:id>${esc(p.slug)}</g:id>
+    <g:id>${esc(externalId(p.slug))}</g:id>
     <g:title>${esc(p.name)}</g:title>
     <g:description>${esc(p.short || p.name)}</g:description>
     <g:link>${esc(abs(`/product/${p.slug}`))}</g:link>
