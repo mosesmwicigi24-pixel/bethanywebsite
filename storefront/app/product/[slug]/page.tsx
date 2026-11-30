@@ -132,7 +132,10 @@ export default async function ProductPage(
   const cmsPillars = (pdp.product_pillar ?? []).map((b) => ({
     icon: (b.styles as Record<string, string> | null)?.icon || "✦",
     title: b.title || "", text: b.subtitle || "",
-  }));
+  }))
+    // A pillar written as "Ready to ship — in stock…" is only true while the
+    // product is; on a sold-out product it is dropped, not shown as a promise.
+    .filter((x) => parent.inStock !== false || !/\b(in stock|ready to ship)\b/i.test(`${x.title} ${x.text}`));
   const cmsHighlights = (pdp.product_highlight ?? []).map((b) => ({
     label: (b.styles as Record<string, string> | null)?.eyebrow || b.title || "",
     title: b.title || "", text: b.subtitle || "", img: b.image_url || "",
