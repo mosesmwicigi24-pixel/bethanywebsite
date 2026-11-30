@@ -12,7 +12,7 @@ import { useCatalog } from "@/lib/catalogClient";
 import { buildOnlineOrder, measurementsToNote, previewOnlineOrder, submitOnlineOrder, type CheckoutQuote } from "@/lib/hub";
 import { saveOrder } from "@/lib/orders";
 import { cartToken, rotateCartToken, postInterest } from "@/lib/interest";
-import { claimCheckout, clearCheckoutClaim } from "@/lib/checkoutGuard";
+import { CART_STORAGE_KEY, CART_GENERATION_KEY, coordinateCart, claimCoordinatedCheckout, clearCoordinatedCheckoutClaim } from "@/lib/checkoutGuard";
 import { useRouter } from "next/navigation";
 import { SITE } from "@/lib/site";
 import { track } from "@/lib/analytics";
@@ -102,19 +102,14 @@ export default function CheckoutClient() {
       } finally { setSubmitting(false); }
       return;
     }
-    if (!navigator.locks) {
-      setOrderError("This browser cannot safely coordinate checkout. Please contact us to place your order.");
-      return;
-    }
     setSubmitting(true);
     try {
-      await navigator.locks.request("bethany-checkout", { ifAvailable: true }, async (lock) => {
-        if (!lock) { setOrderError("Checkout is already open in another tab. Please wait."); return; }
-    // Persist an uncertain outcome before sending; a refresh cannot create a duplicate.
+    // The IDB transaction commits a pending attempt before the network call;
+    // every current-version tab uses that same record to fence cart edits.
     let requestId: string;
     try {
       requestId = crypto.randomUUID();
-      const claim = claimCheckout(localStorage, generation, items, requestId);
+      const claim = await coordinateCart((guard) => claimCoordinatedCheckout(localStorage, guard, generation, items, requestId));
       if (claim === "stale") { setOrderError("Your cart changed in another tab. Refresh before continuing."); return; }
       if (claim === "pending") { setOrderError("A previous order may have been placed. Please contact us before ordering again."); return; }
     } catch {
@@ -125,7 +120,7 @@ export default function CheckoutClient() {
     const live = await submitOnlineOrder(draft, requestId, quote.token);
     if (live.status !== "confirmed") {
       if (live.status === "rejected" || live.status === "price_changed") {
-        clearCheckoutClaim(localStorage);
+        await coordinateCart((guard) => clearCoordinatedCheckoutClaim(localStorage, guard, requestId));
         if (live.status === "price_changed") {
           setReview(null);
           setOrderError("The price or quote changed. Please review a new quote before placing your order.");
@@ -153,7 +148,7 @@ export default function CheckoutClient() {
         };
       }),
     });
-    const saved = saveOrder({
+    const receipt = {
       ref,
       placedAt: new Date().toISOString(),
       currency: live.currency,
@@ -181,9 +176,18 @@ export default function CheckoutClient() {
       paymentLink: live?.paymentLink,
       paymentToken: live?.paymentToken,
       email: email || undefined,
-    });
-    if (!saved) {
-      setOrderError(`Your order ${ref} was confirmed, but this browser could not save its receipt. Please contact us and quote this reference.`);
+    };
+    const nextGeneration = crypto.randomUUID();
+    try {
+      await coordinateCart((guard) => {
+        if (guard.pending !== requestId) throw new Error("Checkout claim changed");
+        if (!saveOrder(receipt)) throw new Error("Cannot save receipt");
+        localStorage.removeItem(CART_STORAGE_KEY);
+        localStorage.setItem(CART_GENERATION_KEY, nextGeneration);
+        clearCoordinatedCheckoutClaim(localStorage, guard, requestId);
+      });
+    } catch {
+      setOrderError(`Your order ${ref} was confirmed, but this browser could not safely save its receipt. Please contact us and quote this reference.`);
       return;
     }
     // Close this cart out in the interest ledger as an ONLINE order (with the
@@ -194,11 +198,9 @@ export default function CheckoutClient() {
       orderRef: ref,
       customer: { name: `${firstName} ${lastName}`.trim(), phone, church: church || undefined },
     });
-    clear();
+    clear(nextGeneration);
     rotateCartToken();
-    clearCheckoutClaim(localStorage);
     router.push(`/order/${encodeURIComponent(ref)}`);
-      });
     } catch {
       setOrderError("We could not safely complete checkout. Your cart has been kept; please contact us before trying again.");
     } finally {

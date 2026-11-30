@@ -116,27 +116,24 @@ test('a failed variant fetch cannot turn a variable product into a purchasable s
 });
 
 
-test('a second tab cannot mutate a cart while checkout holds the shared lock', async () => {
+test('a second tab cannot mutate a cart while a checkout claim is pending', async () => {
   const data = new Map();
   const storage = {getItem:key => data.get(key) ?? null, setItem:(key,value) => data.set(key,value), removeItem:key => data.delete(key)};
   const cart = [{slug:'collar--v11',qty:1}];
   writeCartIfCurrent(storage, 'initial', cart);
-  let held = true;
-  const locks = {request: async (_name, _opts, callback) => callback(held ? null : {name:'bethany-checkout'})};
-  const blocked = await mutateStoredCart(storage, locks, 'initial', cart, items => [...items, {slug:'collar--v12',qty:1}]);
-  assert.equal(blocked.status, 'locked');
+  let pending = null;
+  const coordinate = async action => action({pending,setPending:id => {pending=id}});
+  const {claimCoordinatedCheckout,clearCoordinatedCheckoutClaim} = require('../lib/checkoutGuard.ts');
+  assert.equal(await coordinate(g=>claimCoordinatedCheckout(storage,g,'initial',cart,'checkout-1')),'claimed');
+  const blocked = await mutateStoredCart(storage, coordinate, 'initial', cart, items => [...items, {slug:'collar--v12',qty:1}]);
+  assert.equal(blocked.status, 'pending');
   assert.deepEqual(readCart(storage, 'initial'), cart);
-  held = false;
-  assert.equal(claimCheckout(storage, 'initial', cart, 'checkout-1'), 'claimed');
-  const stillBlocked = await mutateStoredCart(storage, locks, 'initial', cart, items => [...items, {slug:'collar--v12',qty:1}]);
-  assert.equal(stillBlocked.status, 'pending');
-  assert.deepEqual(readCart(storage, 'initial'), cart);
-  clearCheckoutClaim(storage);
-  const updated = await mutateStoredCart(storage, locks, 'initial', cart, items => [...items, {slug:'collar--v12',qty:1}]);
+  await assert.rejects(coordinate(g=>clearCoordinatedCheckoutClaim(storage,g,'another-id')));
+  await coordinate(g=>clearCoordinatedCheckoutClaim(storage,g,'checkout-1'));
+  const updated = await mutateStoredCart(storage, coordinate, 'initial', cart, items => [...items, {slug:'collar--v12',qty:1}]);
   assert.equal(updated.status, 'updated');
   assert.equal(readCart(storage, 'initial').length, 2);
 });
-
 
 test('an explicit zero promotional effective price is valid only with a positive regular price', async () => {
   const free = {...row('KES',1000,0),effective_price:0};
@@ -214,4 +211,52 @@ test('quote refuses missing authoritative product identity', async () => {
   assert.equal(result.lines[0].variantName,'8 inch');
   assert.equal(result.lines[0].sku,'A-8');
   assert.equal(result.shippingNote,'Pickup');
+});
+
+test('a timed-out IDB open cannot run a late cart mutation', async () => {
+  const {coordinateCart} = require('../lib/checkoutGuard.ts');
+  const oldIDB = global.indexedDB, oldSetTimeout = global.setTimeout, oldClearTimeout = global.clearTimeout;
+  let fire, called = false, closed = false;
+  const open = {result:{close(){closed=true;}}};
+  global.indexedDB = {open:()=>open};
+  global.setTimeout = fn => {fire=fn;return 1};
+  global.clearTimeout = () => {};
+  try {
+    const result = coordinateCart(() => {called=true;});
+    fire();
+    await assert.rejects(result,/timed out/);
+    open.onsuccess();
+    assert.equal(called,false);
+    assert.equal(closed,true);
+  } finally {
+    global.indexedDB = oldIDB;
+    global.setTimeout = oldSetTimeout;
+    global.clearTimeout = oldClearTimeout;
+  }
+});
+
+test('a timed-out queued IDB request cannot run a late cart mutation', async () => {
+  const {coordinateCart} = require('../lib/checkoutGuard.ts');
+  const oldIDB=global.indexedDB, oldSetTimeout=global.setTimeout, oldClearTimeout=global.clearTimeout;
+  let fire, called=false, aborted=false, closed=false;
+  const request={};
+  const tx={objectStore:()=>({get:()=>request}),abort(){aborted=true;}};
+  const open={result:{transaction:()=>tx,close(){closed=true;}}};
+  global.indexedDB={open:()=>open};
+  global.setTimeout=fn=>{fire=fn;return 1};
+  global.clearTimeout=()=>{};
+  try {
+    const result=coordinateCart(()=>{called=true;});
+    open.onsuccess();
+    fire();
+    await assert.rejects(result,/timed out/);
+    request.onsuccess();
+    assert.equal(called,false);
+    assert.equal(aborted,true);
+    assert.equal(closed,true);
+  } finally {
+    global.indexedDB=oldIDB;
+    global.setTimeout=oldSetTimeout;
+    global.clearTimeout=oldClearTimeout;
+  }
 });

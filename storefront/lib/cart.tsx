@@ -6,7 +6,7 @@ import { cartToken, postInterest, neemaSession } from "./interest";
 import { track } from "./analytics";
 import { externalId, needsVariantSelection, type CurrencyPrices } from "./products";
 import { cartPrices } from "./cartPricing";
-import { CART_STORAGE_KEY, CART_GENERATION_KEY, cartGeneration, readCart, mutateStoredCart } from "./checkoutGuard";
+import { cartGeneration, readCart, mutateStoredCart, coordinateCart } from "./checkoutGuard";
 
 export interface CartItem {
   /** unique line key — producible items with measurements get their own line */
@@ -33,7 +33,7 @@ interface CartCtx {
   add: (slug: string, qty?: number, measurements?: Record<string, string>, size?: string) => void;
   setQty: (key: string, qty: number) => void;
   remove: (key: string) => void;
-  clear: () => void;
+  clear: (nextGeneration: string) => void;
   setOpen: (o: boolean) => void;
 }
 
@@ -44,8 +44,6 @@ export function useCart(): CartCtx {
   if (!c) throw new Error("useCart must be used inside <CartProvider>");
   return c;
 }
-
-const KEY = CART_STORAGE_KEY;
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
@@ -70,12 +68,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const { bySlug } = useCatalog();
 
   const mutate = useCallback((update: (items: CartItem[]) => CartItem[], onSuccess?: () => void) => {
-    if (!hydrated || !generation || !navigator.locks) {
+    if (!hydrated || !generation) {
       window.alert("We cannot safely update this cart in this browser. Please contact us for help.");
       return;
     }
     mutationQueue.current = mutationQueue.current.then(async () => {
-      const result = await mutateStoredCart(localStorage, navigator.locks, generation, itemsRef.current, update);
+      const result = await mutateStoredCart(localStorage, coordinateCart, generation, itemsRef.current, update);
       if (result.status === "updated") { itemsRef.current = result.items; setItems(result.items); onSuccess?.(); return; }
       if (result.status === "stale") {
         window.alert("Your cart changed in another tab. This page will refresh so you can try again.");
@@ -119,11 +117,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
     mutate((prev) => prev.filter((i) => i.key !== key));
   }, [mutate]);
 
-  const clear = useCallback(() => {
-    // Clear durable cart before a checkout releases its duplicate-order guard.
-    localStorage.removeItem(KEY);
-    const nextGeneration = crypto.randomUUID();
-    localStorage.setItem(CART_GENERATION_KEY, nextGeneration);
+  const clear = useCallback((nextGeneration: string) => {
+    // Checkout already cleared durable state inside the IDB-coordinated
+    // transaction; update React only after it commits.
     setGeneration(nextGeneration);
     itemsRef.current = [];
     setItems([]);
