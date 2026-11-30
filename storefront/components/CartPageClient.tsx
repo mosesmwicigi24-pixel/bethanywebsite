@@ -49,7 +49,7 @@ export default function CartPageClient() {
                 <div className="minw0 cp-mid">
                   <Link href={`/product/${p.slug}`}><b>{p.name}</b></Link>
                   <span className="muted-cap"><Money prices={p.prices} kes={p.price} usd={p.priceUsd} /> each
-                    {i.measurements ? " · Made to order, 5–7 days" : " · In stock, ships today"}</span>
+                    {i.measurements ? ` · Made to order${i.measurement_profile ? ` · ${i.measurement_profile === "men" ? "Men" : "Ladies"} sheet` : ""}, 5–7 days` : " · In stock, ships today"}</span>
                   {i.measurements && (
                     <div className="co-meas">✂ Measurements: {measurementsToNote(i.measurements)}</div>
                   )}

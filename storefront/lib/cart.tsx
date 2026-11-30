@@ -4,7 +4,7 @@ import { ReactNode, createContext, useCallback, useContext, useEffect, useMemo, 
 import { useCatalog } from "./catalogClient";
 import { cartToken, postInterest, neemaSession } from "./interest";
 import { track } from "./analytics";
-import { externalId, needsVariantSelection, type CurrencyPrices } from "./products";
+import { externalId, needsVariantSelection, type CurrencyPrices, type MeasurementProfile } from "./products";
 import { cartPrices } from "./cartPricing";
 import { cartGeneration, readCart, mutateStoredCart, coordinateCart } from "./checkoutGuard";
 
@@ -15,6 +15,8 @@ export interface CartItem {
   qty: number;
   /** hub: production order measurements captured from the customer */
   measurements?: Record<string, string>;
+  measurement_profile?: MeasurementProfile;
+  measurement_profile_version?: string;
   /** ready-made standard size (stocked line, no production) */
   size?: string;
 }
@@ -30,7 +32,7 @@ interface CartCtx {
   /** cross-channel interest token (BH-XXXX) for this browser's cart */
   token: string;
   generation: string;
-  add: (slug: string, qty?: number, measurements?: Record<string, string>, size?: string) => void;
+  add: (slug: string, qty?: number, measurements?: Record<string, string>, size?: string, profile?: { name: MeasurementProfile; version: string }) => void;
   setQty: (key: string, qty: number) => void;
   remove: (key: string) => void;
   clear: (nextGeneration: string) => void;
@@ -84,7 +86,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }).catch(() => window.alert("We could not safely save your cart. Please contact us for help."));
   }, [generation, hydrated]);
 
-  const add = useCallback((slug: string, qty = 1, measurements?: Record<string, string>, size?: string) => {
+  const add = useCallback((slug: string, qty = 1, measurements?: Record<string, string>, size?: string, profile?: { name: MeasurementProfile; version: string }) => {
     const p = bySlug(slug);
     if (!p) return;
     if (needsVariantSelection(p)) {
@@ -92,8 +94,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
       return;
     }
     mutate((prev) => {
-      if (measurements && Object.keys(measurements).length > 0) {
-        return [...prev, { key: `${slug}#${prev.length}-${Math.random().toString(36).slice(2, 7)}`, slug, qty, measurements }];
+      if (profile || (measurements && Object.keys(measurements).length > 0)) {
+        return [...prev, { key: `${slug}#${prev.length}-${Math.random().toString(36).slice(2, 7)}`, slug, qty, measurements: measurements ?? {}, measurement_profile: profile?.name, measurement_profile_version: profile?.version }];
       }
       const key = size ? `${slug}@${size}` : slug;
       const found = prev.find((i) => i.key === key);

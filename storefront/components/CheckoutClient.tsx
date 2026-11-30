@@ -97,7 +97,9 @@ export default function CheckoutClient() {
       setOrderError("");
       try {
         const quoted = await previewOnlineOrder(draft);
-        if (!quoted) { setOrderError("We could not prepare an up-to-date price. Please try again or contact us."); return; }
+        if (!quoted) { setOrderError(items.some((item) => item.measurement_profile)
+          ? "We could not prepare your order. If a measurement sheet has changed, remove the item and add it again with the current measurements, or contact us."
+          : "We could not prepare an up-to-date price. Please try again or contact us."); return; }
         setReview({signature, quote: quoted});
       } finally { setSubmitting(false); }
       return;
@@ -334,7 +336,7 @@ export default function CheckoutClient() {
                   <span className="minw0"><b>{quote ? quote.lines[index].productName : p.name}</b>
                     {quote?.lines[index].variantName && <span className="muted-cap">{quote.lines[index].variantName}</span>}
                     {quote?.lines[index].sku && <span className="muted-cap">SKU {quote.lines[index].sku}</span>}
-                    {i.measurements && <span className="muted-cap">✂ Made to order</span>}
+                    {i.measurements && <span className="muted-cap">✂ Made to order{i.measurement_profile ? ` · ${i.measurement_profile === "men" ? "Men" : "Ladies"} sheet` : ""}</span>}
                     {i.size && <span className="muted-cap">Size {i.size} · ready-made</span>}
                   </span>
                   <span>{quote ? formatMoney(quote.lines[index].total, quote.currency) : <Money prices={p.prices} kes={p.price} usd={p.priceUsd} quantity={i.qty} />}</span>

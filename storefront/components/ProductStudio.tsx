@@ -27,6 +27,8 @@ export default function ProductStudio({ product, preselect, sku }: {
   return product.producible ? (
     <MeasureProvider
       template={product.measurements ?? []}
+      profiles={product.measurementProfiles}
+      versions={product.measurementProfileVersions}
       sizes={product.sizes ?? []}
       readyWithoutSize={!product.sizes?.length}
       garment={product.name}

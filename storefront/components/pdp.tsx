@@ -219,7 +219,8 @@ function useTryAdd(slug: string) {
     if (measure?.mode === "ready") {
       add(slug, readQty(), undefined, measure.size ?? undefined);
     } else {
-      add(slug, readQty(), measure?.values);
+      add(slug, readQty(), measure?.values, undefined, measure?.profile && measure.profileVersion
+        ? { name: measure.profile, version: measure.profileVersion } : undefined);
     }
     return true;
   };

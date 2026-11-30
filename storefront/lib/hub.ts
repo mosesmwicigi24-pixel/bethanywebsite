@@ -45,6 +45,8 @@ export interface OnlineOrderDraft {
     unit_price: number;
     requires_production: boolean;
     measurements?: Record<string, string>;
+    measurement_profile?: CartItem["measurement_profile"];
+    measurement_profile_version?: string;
     size?: string;
   }>;
   checkout: CheckoutPayload;
@@ -105,6 +107,8 @@ export function buildOnlineOrder(
         unit_price: p ? (p.prices?.[opts.currency] ?? (opts.currency === "KES" ? p.price : opts.currency === "USD" ? p.priceUsd : 0)) : 0,
         requires_production: Boolean(i.measurements),
         measurements: i.measurements,
+        measurement_profile: i.measurement_profile,
+        measurement_profile_version: i.measurement_profile_version,
         size: i.size,
       };
     }),
@@ -150,6 +154,8 @@ function orderPayload(draft: OnlineOrderDraft) {
         variant_id: i.variant_id,
         quantity: i.quantity,
         measurements: i.measurements,
+        measurement_profile: i.measurement_profile,
+        measurement_profile_version: i.measurement_profile_version,
         size: i.size,
       })),
     };

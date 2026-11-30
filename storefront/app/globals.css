@@ -1164,6 +1164,8 @@ body:has(.buybar.show) .chat-fab{bottom:calc(92px + env(safe-area-inset-bottom))
 .measure.invalid{border-color:var(--danger);background:#fdf4f2}
 .m-head b{display:block;font-size:14.5px}
 .m-head span{font-size:12px;color:#8a6d1a}
+.measure fieldset.size-pick{border:0;padding:0;margin:18px 0 0;min-width:0}
+.measure fieldset.size-pick legend{font-size:13px;font-weight:700}
 .m-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:14px}
 .m-field span{font-size:12px;font-weight:700;display:block;margin-bottom:4px}
 .m-field i{color:var(--danger);font-style:normal}

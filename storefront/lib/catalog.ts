@@ -1,4 +1,4 @@
-import type { Product, Measurement, VariantOption, Chip, CurrencyPrices } from "./products";
+import type { Product, Measurement, MeasurementProfiles, MeasurementProfileVersions, VariantOption, Chip, CurrencyPrices } from "./products";
 import { curated } from "./products";
 
 /* ============================================================
@@ -36,6 +36,7 @@ interface HubCategory { name_en?: string | null; slug?: string | null; show_in_s
 interface HubProduct {
   id: number; slug: string; sku: string; product_type: string; status: string;
   is_producible: boolean; is_featured?: boolean; measurements?: Measurement[] | null;
+  measurement_profiles?: MeasurementProfiles | null; measurement_profile_versions?: MeasurementProfileVersions | null;
   category?: HubCategory | null; images?: HubImage[]; translations?: HubTranslation[]; prices?: HubPriceCollection;
   in_stock?: boolean; available_qty?: number; updated_at?: string; created_at?: string;
   /** hub: products.aliases JSON — synonyms/Swahili/misspellings for search + Neema */
@@ -210,6 +211,8 @@ function toProduct(hp: HubProduct, variant?: HubVariant): Product {
     oldPriceUsd: oldUsd,
     producible: hp.is_producible,
     measurements: (hp.measurements && hp.measurements.length ? hp.measurements : c?.measurements) ?? undefined,
+    measurementProfiles: hp.measurement_profiles,
+    measurementProfileVersions: hp.measurement_profile_versions,
     sizes: c?.sizes,
     tagline: c?.tagline,
     closerLook: c?.closerLook,
