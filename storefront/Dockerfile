@@ -11,7 +11,7 @@ COPY . .
 # NEXT_PUBLIC_* is inlined at build time — the hub API the storefront talks to
 ARG NEXT_PUBLIC_HUB_API=https://hub.bethanyhouse.co.ke/api/v1
 ENV NEXT_PUBLIC_HUB_API=$NEXT_PUBLIC_HUB_API
-RUN npm run build
+RUN npm run build -- --webpack
 
 FROM node:22-alpine AS runner
 WORKDIR /app

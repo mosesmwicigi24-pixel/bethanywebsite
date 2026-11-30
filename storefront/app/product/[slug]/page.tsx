@@ -320,7 +320,7 @@ export default async function ProductPage(
               ))}
               <div className="sum">
                 <small>{bundle.length === 3 ? "All three together" : "Both together"}</small>
-                <div className="tot"><Money prices={Object.fromEntries((["KES", "USD", "ZMW"] as const).flatMap((code) => { const values = bundle.map((b) => b.prices ? b.prices[code] : code === "KES" ? b.price : code === "USD" ? b.priceUsd : undefined); return values.every((v) => v !== undefined && v > 0) ? [[code, values.reduce<number>((sum, v) => sum + Math.round(v! * 100), 0) / 100]] : []; }))} /></div>
+                <div className="tot"><Money prices={Object.fromEntries((["KES", "USD", "ZMW"] as const).flatMap((code) => { const values = bundle.map((b) => b.prices ? b.prices[code] : code === "KES" ? b.price : code === "USD" ? b.priceUsd : undefined); return values.every((v) => v !== undefined && v >= 0) ? [[code, values.reduce<number>((sum, v) => sum + Math.round(v! * 100), 0) / 100]] : []; }))} /></div>
                 <BundleAdd slugs={bundle.map((b) => b.slug)} />
               </div>
             </div>

@@ -21,4 +21,4 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npx tsc --noEmit
       - run: node --test tests/*.test.cjs
-      - run: npm run build
+      - run: npm run build -- --webpack
