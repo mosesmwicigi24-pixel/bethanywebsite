@@ -4,7 +4,9 @@ import { ReactNode, createContext, useCallback, useContext, useEffect, useMemo, 
 import { useCatalog } from "./catalogClient";
 import { cartToken, postInterest, neemaSession } from "./interest";
 import { track } from "./analytics";
-import { externalId } from "./products";
+import { externalId, needsVariantSelection, type CurrencyPrices } from "./products";
+import { cartPrices } from "./cartPricing";
+import { CART_STORAGE_KEY, CART_GENERATION_KEY, cartGeneration, readCart, writeCartIfCurrent } from "./checkoutGuard";
 
 export interface CartItem {
   /** unique line key — producible items with measurements get their own line */
@@ -22,10 +24,12 @@ interface CartCtx {
   count: number;
   subtotal: number;      // KES
   subtotalUsd: number;   // USD
+  totals: CurrencyPrices;
   open: boolean;
   hydrated: boolean;
   /** cross-channel interest token (BH-XXXX) for this browser's cart */
   token: string;
+  generation: string;
   add: (slug: string, qty?: number, measurements?: Record<string, string>, size?: string) => void;
   setQty: (key: string, qty: number) => void;
   remove: (key: string) => void;
@@ -41,31 +45,45 @@ export function useCart(): CartCtx {
   return c;
 }
 
-const KEY = "bh-cart-v2";
+const KEY = CART_STORAGE_KEY;
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [open, setOpen] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [token, setToken] = useState("");
+  const [generation, setGeneration] = useState("");
 
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(KEY);
-      if (raw) setItems(JSON.parse(raw));
+      const currentGeneration = cartGeneration(localStorage);
+      setGeneration(currentGeneration);
+      const savedCart = readCart(localStorage, currentGeneration);
+      if (savedCart) setItems(savedCart as CartItem[]);
     } catch { /* corrupted storage — start fresh */ }
     setToken(cartToken());
     setHydrated(true);
   }, []);
 
   useEffect(() => {
-    if (hydrated) localStorage.setItem(KEY, JSON.stringify(items));
-  }, [items, hydrated]);
+    if (hydrated && generation) writeCartIfCurrent(localStorage, generation, items);
+  }, [items, hydrated, generation]);
 
   const { bySlug } = useCatalog();
 
   const add = useCallback((slug: string, qty = 1, measurements?: Record<string, string>, size?: string) => {
+    if (!generation || cartGeneration(localStorage) !== generation) {
+      window.alert("Your cart changed in another tab. This page will refresh so you can add the item again.");
+      window.location.reload();
+      return;
+    }
     const p = bySlug(slug);
+    if (!p) return;
+    if (needsVariantSelection(p)) {
+      // All entry points, including older shortcuts, must choose an actual variant.
+      window.location.assign(`/product/${encodeURIComponent(p.slug)}#look`);
+      return;
+    }
     track("add_to_cart", {
       currency: "KES",
       value: (p?.price ?? 0) * qty,
@@ -84,7 +102,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         : [...prev, { key, slug, qty, size }];
     });
     setOpen(true);
-  }, [bySlug]);
+  }, [bySlug, generation]);
 
   const setQty = useCallback((key: string, qty: number) => {
     setItems((prev) =>
@@ -97,17 +115,18 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setItems((prev) => prev.filter((i) => i.key !== key));
   }, []);
 
-  const clear = useCallback(() => setItems([]), []);
-  const { count, subtotal, subtotalUsd } = useMemo(() => {
-    let count = 0, subtotal = 0, subtotalUsd = 0;
-    for (const i of items) {
-      const p = bySlug(i.slug);
-      if (!p) continue;
-      count += i.qty;
-      subtotal += p.price * i.qty;
-      subtotalUsd += p.priceUsd * i.qty;
-    }
-    return { count, subtotal, subtotalUsd };
+  const clear = useCallback(() => {
+    // Clear durable cart before a checkout releases its duplicate-order guard.
+    localStorage.removeItem(KEY);
+    const nextGeneration = crypto.randomUUID();
+    localStorage.setItem(CART_GENERATION_KEY, nextGeneration);
+    setGeneration(nextGeneration);
+    setItems([]);
+  }, []);
+  const { count, subtotal, subtotalUsd, totals } = useMemo(() => {
+    const count = items.reduce((sum, item) => sum + item.qty, 0);
+    const totals = cartPrices(items, bySlug);
+    return { count, totals, subtotal: totals.KES ?? 0, subtotalUsd: totals.USD ?? 0 };
   }, [items, bySlug]);
 
   // Mirror the cart to the Hub interest ledger (server-side, via /api/cart),
@@ -130,7 +149,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, [items, hydrated, token, subtotal]);
 
   return (
-    <Ctx.Provider value={{ items, count, subtotal, subtotalUsd, open, hydrated, token, add, setQty, remove, clear, setOpen }}>
+    <Ctx.Provider value={{ items, count, subtotal, subtotalUsd, totals, open, hydrated, token, generation, add, setQty, remove, clear, setOpen }}>
       {children}
     </Ctx.Provider>
   );

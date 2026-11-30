@@ -1,0 +1,116 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const ts = require('typescript');
+require.extensions['.ts'] = (module, file) => module._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), {compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022}}).outputText, file);
+process.env.NEXT_PUBLIC_HUB_API = 'https://example.invalid/api/v1';
+const { getCatalog, clearCatalogMemo } = require('../lib/catalog.ts');
+const { priceFor, oldPriceFor, needsVariantSelection } = require('../lib/products.ts');
+const { buildOnlineOrder, submitOnlineOrder } = require('../lib/hub.ts');
+const { cartPrices } = require('../lib/cartPricing.ts');
+const { claimCheckout, clearCheckoutClaim, CART_STORAGE_KEY, CART_GENERATION_KEY, writeCartIfCurrent, readCart } = require('../lib/checkoutGuard.ts');
+const row = (currency_code, regular_price, sale_price = null) => ({ currency_code, regular_price: String(regular_price), sale_price: sale_price === null ? null : String(sale_price), effective_price: sale_price === null ? regular_price : sale_price, product_variant_id: 1 });
+const product = { id: 1, slug: 'collar', sku: 'A', product_type: 'variable', status: 'active', is_producible: false, translations: [{language_code:'en',name:'Collar'}] };
+const variants = [
+  { id: 11, product_id: 1, sku: 'A-8', variant_name: '8 inch', is_active: true, prices: [row('KES', 1000, 900), row('USD', 10, 9), row('ZMW', 140, 126)] },
+  { id: 12, product_id: 1, sku: 'A-10', variant_name: '10 inch', is_active: true, prices: [row('KES', 2000), row('USD', 20), row('ZMW', 280)] },
+  { id: 13, product_id: 1, sku: 'A-12', variant_name: '12 inch', is_active: true, prices: [row('KES', 1500)] },
+];
+
+test('variant rows and sale prices remain authoritative in each currency; missing rows are never guessed', async () => {
+  global.fetch = async (url) => ({ok: true, json: async () => String(url).includes('/variants') ? {data: variants} : {data: [product], last_page: 1}});
+  clearCatalogMemo();
+  const catalog = await getCatalog();
+  const p = catalog.find(x => x.slug === 'collar');
+  const discounted = catalog.find(x => x.slug === 'collar--v11');
+  const missing = catalog.find(x => x.slug === 'collar--v13');
+  assert.deepEqual(discounted.prices, {KES:900, USD:9, ZMW:126});
+  assert.deepEqual(discounted.oldPrices, {KES:1000, USD:10, ZMW:140});
+  assert.equal(priceFor(discounted, 'ZMW'), 126);
+  assert.equal(oldPriceFor(discounted, 'ZMW'), 140);
+  assert.equal(priceFor(missing, 'USD'), undefined);
+  assert.equal(priceFor(missing, 'ZMW'), undefined);
+  assert.equal(missing.price, 1500);
+  assert.deepEqual(p.prices, {KES:900, USD:9, ZMW:126});
+  assert.equal(needsVariantSelection(p), true);
+  assert.equal(needsVariantSelection(discounted), false);
+  const draft = buildOnlineOrder([{key:'k', slug:discounted.slug, qty:2}], {currency:'ZMW',countryCode:'ZM',firstName:'A',lastName:'B',phone:'123',deliveryMethod:'pickup',paymentMethod:'card',resolve: (slug) => catalog.find(x => x.slug === slug)});
+  assert.equal(draft.items[0].unit_price, 126);
+  assert.equal(draft.items[0].variant_id, 11);
+  const resolve = slug => catalog.find(x => x.slug === slug);
+  assert.deepEqual(cartPrices([{slug: discounted.slug, qty: 2}, {slug:'collar--v12',qty:1}], resolve), {KES: 3800, USD: 38, ZMW: 532});
+  assert.deepEqual(cartPrices([{slug: discounted.slug, qty: 1}, {slug:missing.slug,qty:1}], resolve), {KES: 2400});
+  assert.deepEqual(cartPrices([{slug:'removed-variant',qty:1}], resolve), {});
+});
+
+test('checkout never fabricates confirmation on rejection or unknown outcome', async () => {
+  const draft = {country_code:'KE',customer:{first_name:'A',last_name:'B',phone:'1'},checkout:{delivery_method:'pickup',payment_method:'card'},items:[]};
+  global.fetch = async (_url, opts) => {
+    assert.equal(JSON.parse(opts.body).client_request_id, 'stable-id');
+    return {ok:false,status:422};
+  };
+  assert.deepEqual(await submitOnlineOrder(draft, 'stable-id'), {status:'rejected'});
+  global.fetch = async () => { throw Error('timeout'); };
+  assert.deepEqual(await submitOnlineOrder(draft, 'stable-id'), {status:'unknown'});
+  global.fetch = async () => ({ok:true,json:async()=>({order:{order_number:'BH-1',total_amount:'126.00',currency_code:'ZMW'}})});
+  const confirmed = await submitOnlineOrder(draft, 'stable-id');
+  assert.equal(confirmed.status, 'confirmed');
+  assert.equal(confirmed.total, 126);
+  assert.equal(confirmed.currency, 'ZMW');
+  for (const invalid of [null, '', ' ', 'not-a-number', -1]) {
+    global.fetch = async () => ({ok:true,json:async()=>({order:{order_number:'BH-1',total_amount:invalid,currency_code:'ZMW'}})});
+    assert.equal((await submitOnlineOrder(draft, 'stable-id')).status, 'unknown');
+  }
+});
+
+
+test('pending checkout persists across reload, rejection permits a retry, and an old cart cannot be resent', () => {
+  const data = new Map();
+  const storage = {getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value), removeItem: key => data.delete(key)};
+  const cart = [{key:'k',slug:'collar--v11',qty:1}];
+  storage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+  assert.deepEqual(readCart(storage, 'initial'), cart); // old saved carts migrate
+  assert.equal(claimCheckout(storage, 'initial', cart, 'attempt-1'), 'claimed');
+  // A reconstructed page shares durable storage and must not send again.
+  assert.equal(claimCheckout(storage, 'initial', structuredClone(cart), 'attempt-2'), 'pending');
+  // After a definite rejection, retrying the unchanged cart is allowed.
+  clearCheckoutClaim(storage);
+  assert.equal(claimCheckout(storage, 'initial', cart, 'attempt-3'), 'claimed');
+  // After a confirmed order has durably cleared the cart, a stale tab is blocked.
+  storage.removeItem(CART_STORAGE_KEY);
+  storage.setItem(CART_GENERATION_KEY, 'new-generation');
+  clearCheckoutClaim(storage);
+  assert.equal(writeCartIfCurrent(storage, 'initial', cart), false);
+  // Even a stale check/write race that writes after rotation cannot revive it.
+  storage.setItem(CART_STORAGE_KEY, JSON.stringify({generation:'initial', items:cart}));
+  assert.equal(readCart(storage, 'new-generation'), null);
+  assert.equal(claimCheckout(storage, 'initial', cart, 'attempt-4'), 'stale');
+});
+
+
+test('effective sale price is taken from the hub for future, active and expired windows', async () => {
+  const scheduled = [
+    {...row('KES', 1000, 800), effective_price:1000, sale_start_date:'2099-01-01'},
+    {...row('USD', 10, 8), effective_price:8, sale_start_date:'2020-01-01', sale_end_date:'2099-01-01'},
+    {...row('ZMW', 140, 112), effective_price:140, sale_end_date:'2020-01-01'},
+  ];
+  global.fetch = async (url) => ({ok:true,json:async()=> String(url).includes('/variants') ? {data:[{...variants[0],prices:scheduled}]} : {data:[product],last_page:1}});
+  clearCatalogMemo();
+  const item = (await getCatalog()).find(x => x.slug === 'collar--v11');
+  assert.deepEqual(item.prices, {KES:1000, USD:8, ZMW:140});
+  assert.deepEqual(item.oldPrices, {USD:10});
+  delete scheduled[0].effective_price;
+  clearCatalogMemo();
+  const missing = (await getCatalog()).find(x => x.slug === 'collar--v11');
+  assert.equal(priceFor(missing, 'KES'), undefined);
+});
+
+
+test('a failed variant fetch cannot turn a variable product into a purchasable simple product', async () => {
+  global.fetch = async (url) => String(url).includes('/variants')
+    ? {ok:false,status:503}
+    : {ok:true,json:async()=>({data:[{...product,prices:[row('KES',1000)]}],last_page:1})};
+  clearCatalogMemo();
+  const catalog = await getCatalog();
+  assert.equal(catalog.find(x => x.slug === 'collar'), undefined);
+});

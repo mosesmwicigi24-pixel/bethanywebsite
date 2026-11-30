@@ -12,6 +12,7 @@ export interface HeroSlide {
   line: string;
   /** "From" price in KES; omitted when the catalogue has none */
   from?: number;
+  fromPrices?: import("@/lib/products").CurrencyPrices;
   href: string;
   collection: string;
   /** wide (2400×1000) designed photo + a portrait thumbnail for the stack */
@@ -111,7 +112,7 @@ export default function DeskHero({ slides }: { slides: HeroSlide[] }) {
       <div className="dh-copy" key={`copy-${i}`} aria-live="polite">
         <span className="dh-eyebrow">{s.eyebrow}<i aria-hidden="true" />{num(i)}</span>
         <h2 className="dh-title">{s.title}</h2>
-        {s.from ? <p className="dh-from">From <Money kes={s.from} /></p> : null}
+        {s.from ? <p className="dh-from">From <Money prices={s.fromPrices} kes={s.from} /></p> : null}
         <p className="dh-line">{s.line}</p>
         <div className="dh-ctas">
           <Link className="dh-btn dh-gold" href={s.href}>

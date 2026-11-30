@@ -2,6 +2,7 @@
 
 import { ReactNode, useState } from "react";
 import { Money } from "./Money";
+import type { CurrencyPrices } from "@/lib/products";
 import { MeasurementForm, useMeasure } from "./measure";
 import { FinishSwatches } from "./pdp";
 
@@ -16,10 +17,11 @@ import { FinishSwatches } from "./pdp";
  * read it from the DOM (see readQty in pdp.tsx).
  */
 export default function LookCard({
-  kes, usd, swatches, swatchLabel = "Colour", producible, footnote, before, subtitle,
+  kes, usd, prices, swatches, swatchLabel = "Colour", producible, footnote, before, subtitle,
 }: {
   kes: number;
   usd: number;
+  prices?: CurrencyPrices;
   swatches?: { label: string; css: string }[];
   swatchLabel?: string;
   producible?: boolean;
@@ -44,7 +46,7 @@ export default function LookCard({
           <span className="look-eyebrow">Choose your look</span>
           <span className="look-sub">{sub}</span>
         </div>
-        <b className="look-total"><Money kes={kes * qty} usd={usd * qty} /></b>
+        <b className="look-total"><Money prices={prices} kes={kes} usd={usd} quantity={qty} /></b>
       </div>
 
       {before}

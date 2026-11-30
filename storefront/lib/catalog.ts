@@ -1,4 +1,4 @@
-import type { Product, Measurement, VariantOption, Chip } from "./products";
+import type { Product, Measurement, VariantOption, Chip, CurrencyPrices } from "./products";
 import { curated } from "./products";
 
 /* ============================================================
@@ -22,12 +22,11 @@ const REVALIDATE = 300; // seconds — catalog refreshes without a rebuild
     product changes, which busts this tag so an edit shows up immediately
     instead of waiting out the 300s window. */
 export const CATALOG_TAG = "catalog";
-const USD_PER_KES = 1 / 100; // shop rate: USD = KES ÷ 100
 const PLACEHOLDER = "/brand/placeholder.svg";
 /** Upper bound on hub product pages read per refresh (100 products each). */
 const MAX_PAGES = 20;
 
-interface HubPrice { currency_code: string; regular_price: string; sale_price: string | null; product_variant_id: number | null }
+interface HubPrice { currency_code: string; regular_price: string; sale_price: string | null; effective_price?: string | number | null; product_variant_id: number | null }
 interface HubImage { image_url: string; is_primary?: boolean; sort_order?: number }
 interface HubTranslation { language_code: string; name: string; short_description?: string | null }
 interface HubCategory { name_en?: string | null; slug?: string | null; show_in_storefront?: boolean }
@@ -64,18 +63,29 @@ async function hubGet<T>(path: string): Promise<T | null> {
   }
 }
 
+// Hub supplies the checkout-resolved, sale-window-aware amount. A missing
+// effective value is not safe to reconstruct using the storefront's clock.
 const priceOf = (rows: HubPrice[] | undefined, code: string): number | undefined => {
   const row = rows?.find((p) => p.currency_code === code);
-  if (!row) return undefined;
-  const v = Number(row.sale_price ?? row.regular_price);
-  return Number.isFinite(v) && v > 0 ? v : undefined;
+  if (row?.effective_price === undefined || row.effective_price === null) return undefined;
+  const value = Number(row.effective_price);
+  return Number.isFinite(value) && value > 0 ? value : undefined;
 };
 const oldPriceOf = (rows: HubPrice[] | undefined, code: string): number | undefined => {
   const row = rows?.find((p) => p.currency_code === code);
-  if (!row?.sale_price) return undefined;
-  const reg = Number(row.regular_price), sale = Number(row.sale_price);
-  return reg > sale ? reg : undefined;
+  const current = priceOf(rows, code);
+  const regular = Number(row?.regular_price);
+  return current !== undefined && Number.isFinite(regular) && regular > current ? regular : undefined;
 };
+
+function currencyPrices(rows: HubPrice[] | undefined, old = false): CurrencyPrices {
+  const result: CurrencyPrices = {};
+  for (const code of ["KES", "USD", "ZMW"] as const) {
+    const value = old ? oldPriceOf(rows, code) : priceOf(rows, code);
+    if (value !== undefined) result[code] = value;
+  }
+  return result;
+}
 
 const imagesOf = (imgs: HubImage[] | undefined): string[] =>
   (imgs ?? [])
@@ -138,10 +148,12 @@ function toProduct(hp: HubProduct, variant?: HubVariant): Product {
   const hubShort = hubT?.short_description?.trim() || undefined;
 
   const priceRows = variant?.prices ?? hp.prices;
-  const kes = priceOf(priceRows, "KES") ?? c?.price ?? 0;
-  const usd = priceOf(priceRows, "USD") ?? (kes ? Math.round(kes * USD_PER_KES) : (c?.priceUsd ?? 0));
-  const oldKes = oldPriceOf(priceRows, "KES") ?? c?.oldPrice;
-  const oldUsd = oldPriceOf(priceRows, "USD") ?? c?.oldPriceUsd;
+  const prices = currencyPrices(priceRows);
+  const oldPrices = currencyPrices(priceRows, true);
+  const kes = prices.KES ?? 0;
+  const usd = prices.USD ?? 0;
+  const oldKes = oldPrices.KES;
+  const oldUsd = oldPrices.USD;
 
   const variantImgs = variant ? imagesOf(variant.images) : [];
   const hubImgs = imagesOf(hp.images);
@@ -173,6 +185,7 @@ function toProduct(hp: HubProduct, variant?: HubVariant): Product {
     // Clip: hub first (owner-uploaded), curated local clip as the fallback.
     video: hp.video_url?.trim() || c?.video,
     price: kes,
+    prices, oldPrices,
     oldPrice: oldKes,
     priceUsd: usd,
     oldPriceUsd: oldUsd,
@@ -200,8 +213,10 @@ function toProduct(hp: HubProduct, variant?: HubVariant): Product {
 
 /** A saved hub variant as a selectable option on its parent product. */
 function toVariantOption(hp: HubProduct, v: HubVariant): VariantOption {
-  const kes = priceOf(v.prices, "KES") ?? 0;
-  const usd = priceOf(v.prices, "USD") ?? (kes ? Math.round(kes * USD_PER_KES) : 0);
+  const prices = currencyPrices(v.prices);
+  const oldPrices = currencyPrices(v.prices, true);
+  const kes = prices.KES ?? 0;
+  const usd = prices.USD ?? 0;
   const vg = imagesOf(v.images);
   const pg = imagesOf(hp.images);
   const gallery = vg.length ? vg : (pg.length ? pg : [PLACEHOLDER]);
@@ -212,6 +227,7 @@ function toVariantOption(hp: HubProduct, v: HubVariant): VariantOption {
     name: v.variant_name,
     price: kes,
     priceUsd: usd,
+    prices, oldPrices,
     oldPrice: oldPriceOf(v.prices, "KES"),
     oldPriceUsd: oldPriceOf(v.prices, "USD"),
     img: gallery[0],
@@ -275,6 +291,9 @@ export async function getCatalog(): Promise<Product[]> {
 
   for (const hp of hubProducts) {
     const variants = variantMap.get(hp.id);
+    // Never sell a variable parent without a concrete, priced selection.
+    // A failed or empty variants response makes it unavailable until refresh.
+    if (hp.product_type === "variable" && !variants?.length) continue;
     if (hp.product_type === "variable" && variants && variants.length) {
       // Parent product carries its variants, selectable in place on the PDP,
       // and shows the "from" (cheapest) price on the shop card.
@@ -284,19 +303,22 @@ export async function getCatalog(): Promise<Product[]> {
       const cheapest = priced.length
         ? priced.reduce((a, b) => (b.price < a.price ? b : a))
         : opts[0];
-      // Variants of one garment cost the same; some hub rows just lack a price.
-      // Backfill from the cheapest so nothing ever renders KES 0 (PDP or cart).
-      if (cheapest) {
-        for (const o of opts) {
-          if (o.price <= 0) { o.price = cheapest.price; o.priceUsd = cheapest.priceUsd; }
-        }
-      }
       parent.variants = opts;
       if (cheapest) {
-        parent.price = cheapest.price;
-        parent.priceUsd = cheapest.priceUsd;
-        parent.oldPrice = cheapest.oldPrice;
-        parent.oldPriceUsd = cheapest.oldPriceUsd;
+        parent.prices = {};
+        parent.oldPrices = {};
+        for (const code of ["KES", "USD", "ZMW"] as const) {
+          const pricedForCurrency = opts.filter((option) => option.prices?.[code] !== undefined);
+          const lowest = pricedForCurrency.sort((a, b) => a.prices![code]! - b.prices![code]!)[0];
+          if (lowest) {
+            parent.prices[code] = lowest.prices![code];
+            parent.oldPrices[code] = lowest.oldPrices?.[code];
+          }
+        }
+        parent.price = parent.prices.KES ?? 0;
+        parent.priceUsd = parent.prices.USD ?? 0;
+        parent.oldPrice = parent.oldPrices.KES;
+        parent.oldPriceUsd = parent.oldPrices.USD;
         if (!parent.gallery?.length || parent.gallery[0] === PLACEHOLDER) {
           parent.gallery = cheapest.gallery;
           parent.img = cheapest.img;
@@ -306,7 +328,6 @@ export async function getCatalog(): Promise<Product[]> {
       // Keep each variant resolvable too (cart/bySlug lines + old deep links).
       for (const v of variants) {
         const vp = toProduct(hp, v);
-        if (vp.price <= 0 && cheapest) { vp.price = cheapest.price; vp.priceUsd = cheapest.priceUsd; }
         out.push(vp);
       }
     } else {

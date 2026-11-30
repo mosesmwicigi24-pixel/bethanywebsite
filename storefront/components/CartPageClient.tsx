@@ -11,7 +11,7 @@ import { measurementsToNote } from "@/lib/hub";
 
 /** Full cart page — review every line (and its measurements) before checkout. */
 export default function CartPageClient() {
-  const { items, subtotal, subtotalUsd, setQty, remove, hydrated } = useCart();
+  const { items, subtotal, totals, setQty, remove, hydrated } = useCart();
   const { currency } = useCurrency();
   const { bySlug } = useCatalog();
 
@@ -42,13 +42,13 @@ export default function CartPageClient() {
         <div className="cp-lines">
           {items.map((i) => {
             const p = bySlug(i.slug);
-            if (!p) return null;
+            if (!p) return <div key={i.key}>This item is no longer available. <button type="button" onClick={() => remove(i.key)}>Remove</button></div>;
             return (
               <article className="cp-line" key={i.key}>
                 <Link className="im" href={`/product/${p.slug}`}><img src={p.img} alt={p.name} /></Link>
                 <div className="minw0 cp-mid">
                   <Link href={`/product/${p.slug}`}><b>{p.name}</b></Link>
-                  <span className="muted-cap"><Money kes={p.price} usd={p.priceUsd} /> each
+                  <span className="muted-cap"><Money prices={p.prices} kes={p.price} usd={p.priceUsd} /> each
                     {i.measurements ? " · Made to order, 5–7 days" : " · In stock, ships today"}</span>
                   {i.measurements && (
                     <div className="co-meas">✂ Measurements: {measurementsToNote(i.measurements)}</div>
@@ -65,7 +65,7 @@ export default function CartPageClient() {
                     <button className="cp-rm" onClick={() => remove(i.key)}>Remove</button>
                   </div>
                 </div>
-                <div className="cp-total"><Money kes={p.price * i.qty} usd={p.priceUsd * i.qty} /></div>
+                <div className="cp-total"><Money prices={p.prices} kes={p.price} usd={p.priceUsd} quantity={i.qty} /></div>
               </article>
             );
           })}
@@ -81,9 +81,9 @@ export default function CartPageClient() {
               <div className="bar"><i style={{ width: `${pct}%` }} /></div>
             </div>
           )}
-          <div className="co-line"><span>Subtotal</span><span><Money kes={subtotal} usd={subtotalUsd} /></span></div>
+          <div className="co-line"><span>Subtotal</span><span><Money prices={totals} /></span></div>
           <div className="co-line"><span>Delivery</span><span>Calculated at checkout</span></div>
-          <div className="co-line co-total"><span>Total</span><span><Money kes={subtotal} usd={subtotalUsd} /></span></div>
+          <div className="co-line co-total"><span>Total</span><span><Money prices={totals} /></span></div>
           <Link className="pill pill-gold" style={{ width: "100%", marginTop: 16 }} href="/checkout">Proceed to checkout</Link>
           <Link className="pill pill-ghost" style={{ width: "100%", marginTop: 10 }} href="/shop">Continue shopping</Link>
           <p className="muted-cap" style={{ marginTop: 14 }}>M-Pesa, card &amp; cash on delivery</p>

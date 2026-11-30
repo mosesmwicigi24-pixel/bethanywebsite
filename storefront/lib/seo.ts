@@ -126,7 +126,7 @@ export function productJsonLd(
       : {};
 
   const offersFor = (kes: number, usd: number | undefined, itemUrl: string) => {
-    const list = [offer(kes, "KES", itemUrl, availability)];
+    const list = kes > 0 ? [offer(kes, "KES", itemUrl, availability)] : [];
     if (usd && usd > 0) list.push(offer(usd, "USD", itemUrl, availability));
     return list.length === 1 ? list[0] : list;
   };

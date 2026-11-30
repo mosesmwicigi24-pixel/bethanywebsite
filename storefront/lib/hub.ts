@@ -102,7 +102,7 @@ export function buildOnlineOrder(
         variant_id: p?.variantId,
         product_name: p?.name ?? i.slug,
         quantity: i.qty,
-        unit_price: p ? (opts.currency === "KES" ? p.price : p.priceUsd) : 0,
+        unit_price: p ? (p.prices?.[opts.currency] ?? (opts.currency === "KES" ? p.price : opts.currency === "USD" ? p.priceUsd : 0)) : 0,
         requires_production: Boolean(i.measurements),
         measurements: i.measurements,
         size: i.size,
@@ -120,16 +120,16 @@ export function buildOnlineOrder(
   };
 }
 
-/** Best-effort live submission to the hub's guest-checkout bridge
-    (POST /api/v1/storefront/orders — bethany-house PR #141). Returns the
-    hub's order number + payment link when configured and reachable; null
-    means demo mode (no hub URL set, or the call failed) and the
-    storefront confirms locally instead. */
-export async function submitOnlineOrder(draft: OnlineOrderDraft): Promise<{ orderNumber: string; paymentLink?: string; paymentToken?: string } | null> {
-  if (!HUB) return null;
+/** A failed request may still have created an order. Never fabricate success. */
+export type OrderSubmission =
+  | { status: "confirmed"; orderNumber: string; total: number; currency: Currency; paymentLink?: string; paymentToken?: string }
+  | { status: "rejected" }
+  | { status: "unknown" };
+export async function submitOnlineOrder(draft: OnlineOrderDraft, requestId: string): Promise<OrderSubmission> {
+  if (!HUB) return { status: "rejected" };
   try {
     const body = {
-      client_request_id: crypto.randomUUID(),
+      client_request_id: requestId,
       country_code: draft.country_code,
       customer: {
         first_name: draft.customer.first_name,
@@ -158,11 +158,15 @@ export async function submitOnlineOrder(draft: OnlineOrderDraft): Promise<{ orde
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(body),
     });
-    if (!r.ok) return null;
+    if (!r.ok) return { status: r.status >= 400 && r.status < 500 && ![408, 409, 429].includes(r.status) ? "rejected" : "unknown" };
     const data = await r.json();
-    return { orderNumber: data.order?.order_number, paymentLink: data.payment_link ?? undefined, paymentToken: data.order?.payment_token ?? undefined };
+    const rawTotal = data.order?.total_amount;
+    const total = Number(rawTotal);
+    const currency = data.order?.currency_code;
+    if (!data.order?.order_number || rawTotal === null || rawTotal === undefined || (typeof rawTotal === "string" && !rawTotal.trim()) || !Number.isFinite(total) || total < 0 || !["KES", "USD", "ZMW"].includes(currency)) return { status: "unknown" };
+    return { status: "confirmed", orderNumber: data.order.order_number, total, currency, paymentLink: data.payment_link ?? undefined, paymentToken: data.order?.payment_token ?? undefined };
   } catch {
-    return null;
+    return { status: "unknown" };
   }
 }
 

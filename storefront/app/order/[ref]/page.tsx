@@ -129,19 +129,20 @@ export default function OrderReceiptPage() {
                   {it.size && <div className="r-meas ready">Ready-made — Size {it.size}</div>}
                 </td>
                 <td>{it.qty}</td>
-                <td>{fmt(it.unit)}</td>
-                <td>{fmt(it.unit * it.qty)}</td>
+                <td>{order.summaryOnly ? "—" : fmt(it.unit)}</td>
+                <td>{order.summaryOnly ? "—" : fmt(it.unit * it.qty)}</td>
               </tr>
             ))}
           </tbody>
         </table>
 
         <div className="r-totals">
-          <div><span>Subtotal</span><span>{fmt(order.subtotal)}</span></div>
-          <div><span>Delivery</span><span>{order.delivery === 0 ? (order.countryCode === "KE" ? "Free" : "Quoted before dispatch") : fmt(order.delivery)}</span></div>
+          {!order.summaryOnly && <div><span>Subtotal</span><span>{fmt(order.subtotal)}</span></div>}
+          {!order.summaryOnly && <div><span>Delivery</span><span>{order.delivery === 0 ? (order.countryCode === "KE" ? "Free" : "Quoted before dispatch") : fmt(order.delivery)}</span></div>}
           <div className="grand"><span>Total</span><span>{fmt(order.total)}</span></div>
         </div>
 
+        {order.summaryOnly && <p>The confirmed total is shown above. Contact us for an itemised breakdown.</p>}
         <footer className="r-foot">
           Asante for shopping with {SITE.name}. Prices include VAT where applicable.
           Made-to-order items are sewn after payment confirmation (5–7 days).

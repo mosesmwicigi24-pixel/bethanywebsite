@@ -1,0 +1,24 @@
+name: Storefront validation
+on:
+  pull_request:
+    paths:
+      - 'storefront/**'
+      - '.github/workflows/storefront-pr.yml'
+
+jobs:
+  storefront:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: storefront
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: storefront/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npx tsc --noEmit
+      - run: node --test tests/*.test.cjs
+      - run: npm run build

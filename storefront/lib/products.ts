@@ -12,6 +12,8 @@ export interface Measurement {
 }
 
 /** A saved hub variant, selectable in place on the parent product page. */
+export type CurrencyPrices = Partial<Record<Currency, number>>;
+
 export interface VariantOption {
   id: number;
   slug: string;                       // "parent--v{id}" — the cart/hub key
@@ -19,6 +21,8 @@ export interface VariantOption {
   name: string;                       // variant_name
   price: number;
   priceUsd: number;
+  prices?: CurrencyPrices;
+  oldPrices?: CurrencyPrices;
   oldPrice?: number;
   oldPriceUsd?: number;
   img: string;
@@ -58,6 +62,8 @@ export interface Product {
   /** USD price (hub: prices row where currency_code=USD) */
   priceUsd: number;
   oldPriceUsd?: number;
+  prices?: CurrencyPrices;
+  oldPrices?: CurrencyPrices;
   /** hub: products.is_producible — made to order */
   producible?: boolean;
   /** hub: products.measurements JSON — template the customer must fill */
@@ -95,19 +101,6 @@ export const formatKES = (n: number) => `KES ${n.toLocaleString("en-KE")}`;
 
 export type Currency = "KES" | "USD" | "ZMW";
 
-/** KES is the base price. USD and Zambian Kwacha are derived at the shop's
-    stated rates: USD = KES ÷ 100, Kwacha = KES ÷ 5. */
-export const CURRENCY_RATE: Record<Currency, number> = { KES: 1, USD: 1 / 100, ZMW: 1 / 5 };
-
-/** A base-KES amount converted into a display currency: whole units, as the
-    shop has always shown — except below one unit, where rounding would print
-    a real price as "$0" (a KES 10 communion cup is $0.10, not free). Those
-    keep their cents. */
-export const convert = (kes: number, c: Currency) => {
-  const v = kes * CURRENCY_RATE[c];
-  return Math.abs(v) > 0 && Math.abs(v) < 1 ? Math.round(v * 100) / 100 : Math.round(v);
-};
-
 /** Thousands separators; two decimals only when the amount has cents. */
 const digits = (n: number, locale: string) =>
   n.toLocaleString(locale, Number.isInteger(n) ? undefined : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -118,8 +111,18 @@ export const formatMoney = (n: number, c: Currency) =>
     : c === "ZMW" ? `K ${digits(n, "en-KE")}`
       : formatKES(n);
 
-export const priceFor = (p: Product, c: Currency) => convert(p.price, c);
-export const oldPriceFor = (p: Product, c: Currency) => (p.oldPrice ? convert(p.oldPrice, c) : undefined);
+/** Only display amounts supplied in the relevant currency; do not guess FX. */
+export const priceFor = (p: Pick<Product, "price" | "priceUsd" | "prices">, c: Currency): number | undefined => {
+  const amount = p.prices ? p.prices[c] : c === "KES" ? p.price : c === "USD" ? p.priceUsd : undefined;
+  return amount != null && Number.isFinite(amount) && amount > 0 ? amount : undefined;
+};
+export const oldPriceFor = (p: Pick<Product, "oldPrice" | "oldPriceUsd" | "oldPrices">, c: Currency): number | undefined => {
+  const amount = p.oldPrices ? p.oldPrices[c] : c === "KES" ? p.oldPrice : c === "USD" ? p.oldPriceUsd : undefined;
+  return amount != null && Number.isFinite(amount) && amount > 0 ? amount : undefined;
+};
+
+/** A variable product must be selected on its detail page before adding it. */
+export const needsVariantSelection = (p: Pick<Product, "variants">) => Boolean(p.variants?.length);
 
 export const badgeLabel: Record<Badge, { text: string; cls: string }> = {
   best: { text: "Best Seller", cls: "tag-gold" },

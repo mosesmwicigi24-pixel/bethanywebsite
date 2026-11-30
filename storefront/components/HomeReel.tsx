@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useCart } from "@/lib/cart";
-import { Money } from "./Money";
+import { Money, OldMoney } from "./Money";
 import { openNeema } from "@/lib/ui-events";
 import { useWishlist } from "@/lib/wishlist";
 
@@ -23,6 +23,9 @@ export interface ReelFrame {
   video?: string;
   price?: number;
   oldPrice?: number;
+  prices?: import("@/lib/products").CurrencyPrices;
+  oldPrices?: import("@/lib/products").CurrencyPrices;
+  needsVariant?: boolean;
   producible?: boolean;
   /** campaign button text */
   cta?: string;
@@ -216,7 +219,7 @@ export default function HomeReel({ shelves }: { shelves: ReelShelf[] }) {
   const buy = (fr: ReelFrame) => {
     if (fr.kind !== "product" || !fr.slug) { router.push(fr.href); return; }
     // Made-to-measure pieces need sizes first — the product page's fitting step.
-    if (fr.producible) { router.push(`${fr.href}#look`); return; }
+    if (fr.producible || fr.needsVariant) { router.push(`${fr.href}#look`); return; }
     add(fr.slug);
     setAdded(fr.slug);
     window.setTimeout(() => setAdded(null), 1600);
@@ -336,13 +339,8 @@ export default function HomeReel({ shelves }: { shelves: ReelShelf[] }) {
                 {fr.sub ? <p className="reel-sub">{fr.sub}</p> : null}
                 {fr.price ? (
                   <div className="reel-price">
-                    <b><Money kes={fr.price} /></b>
-                    {fr.oldPrice && fr.oldPrice > fr.price ? (
-                      <>
-                        <s><Money kes={fr.oldPrice} /></s>
-                        <span className="reel-save">−{Math.round((1 - fr.price / fr.oldPrice) * 100)}%</span>
-                      </>
-                    ) : null}
+                    <b><Money prices={fr.prices} kes={fr.price} /></b>
+                    <OldMoney prices={fr.oldPrices} />
                   </div>
                 ) : null}
                 {fr.kind === "product" ? (

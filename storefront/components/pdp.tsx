@@ -259,8 +259,9 @@ export function ReadMore({ text, limit = 180 }: { text: string; limit?: number }
 }
 
 /** Sticky sub-header + bottom buy bar, revealed on scroll. */
-export function StickyChrome({ name, sku, kes, usd, img, slug, variant, inStock }: {
+export function StickyChrome({ name, sku, kes, usd, prices, img, slug, variant, inStock }: {
   name: string; sku: string; kes: number; usd: number; img: string; slug: string;
+  prices?: import("@/lib/products").CurrencyPrices;
   inStock?: boolean;
   /** The chosen variant's name, shown ahead of the mode on a variable product. */
   variant?: string;
@@ -299,7 +300,7 @@ export function StickyChrome({ name, sku, kes, usd, img, slug, variant, inStock 
             <a href="#reviews" className={inReviews ? "active" : ""}>Reviews</a>
           </div>
           <button className="pill pill-gold ph-buy" onClick={() => { if (tryAdd()) router.push("/checkout"); }}>
-            Buy · <Money kes={kes} usd={usd} />
+            Buy · <Money prices={prices} kes={kes} usd={usd} />
           </button>
         </div>
       </div>
@@ -307,7 +308,7 @@ export function StickyChrome({ name, sku, kes, usd, img, slug, variant, inStock 
         <div className="wrap">
           <div className="bb-info">
             <span className="im"><img src={img} alt="" /></span>
-            <span style={{ minWidth: 0 }}><b>{name}</b><span className="bb-meta"><Money kes={kes} usd={usd} /> · {look}</span></span>
+            <span style={{ minWidth: 0 }}><b>{name}</b><span className="bb-meta"><Money prices={prices} kes={kes} usd={usd} /> · {look}</span></span>
           </div>
           <div className="bb-ctas">
             <button className="bb-ico" aria-label="Add to cart" onClick={tryAdd}>

@@ -2,20 +2,27 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useCurrency } from "@/lib/currency";
-import { convert, formatMoney, oldPriceFor, priceFor, type Product } from "@/lib/products";
+import { formatMoney, oldPriceFor, priceFor, type CurrencyPrices, type Product } from "@/lib/products";
 
-/** Renders a base-KES amount in the active display currency (USD = KES/100,
-    Kwacha = KES/5). The `usd` prop is accepted for call-site compatibility but
-    ignored — the value is derived from `kes`. */
-export function Money({ kes }: { kes: number; usd?: number }) {
+/** Amounts are already in their indicated currencies, never locally converted. */
+export function Money({ kes, usd, zmw, prices, quantity = 1 }: { kes?: number; usd?: number; zmw?: number; prices?: CurrencyPrices; quantity?: number }) {
   const { currency } = useCurrency();
-  return <>{formatMoney(convert(kes, currency), currency)}</>;
+  const value = prices ? prices[currency] : currency === "KES" ? kes : currency === "USD" ? usd : zmw;
+  return <>{value !== undefined && Number.isFinite(value) && value > 0 ? formatMoney(value * quantity, currency) : "Price unavailable"}</>;
+}
+
+/** Optional crossed-out value; omit it when no sale exists in this currency. */
+export function OldMoney({ prices }: { prices?: CurrencyPrices }) {
+  const { currency } = useCurrency();
+  const value = prices?.[currency];
+  return value !== undefined && value > 0 ? <s>{formatMoney(value, currency)}</s> : null;
 }
 
 /** Product price in the active currency. */
 export function Price({ p }: { p: Product }) {
   const { currency } = useCurrency();
-  return <>{formatMoney(priceFor(p, currency), currency)}</>;
+  const value = priceFor(p, currency);
+  return <>{value === undefined ? "Price unavailable" : formatMoney(value, currency)}</>;
 }
 
 /** Struck-through old price — renders nothing if the product has none. */

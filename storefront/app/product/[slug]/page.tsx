@@ -198,7 +198,7 @@ export default async function ProductPage(
         { name: parent.name },
       ])} />
       {!isVariable && (
-        <StickyChrome name={parent.name} sku={sku} kes={parent.price} usd={parent.priceUsd} img={parent.img} slug={parent.slug} inStock={parent.inStock} />
+        <StickyChrome prices={parent.prices} name={parent.name} sku={sku} kes={parent.price} usd={parent.priceUsd} img={parent.img} slug={parent.slug} inStock={parent.inStock} />
       )}
       <ViewItem slug={parent.slug} name={parent.name} price={parent.price} category={parent.category} />
 
@@ -249,6 +249,7 @@ export default async function ProductPage(
               <LookCard
                 kes={parent.price}
                 usd={parent.priceUsd}
+                prices={parent.prices}
                 producible={parent.producible}
                 swatches={isCurated
                   ? rootCategory(parent.category) === "Clergy Apparel"
@@ -319,7 +320,7 @@ export default async function ProductPage(
               ))}
               <div className="sum">
                 <small>{bundle.length === 3 ? "All three together" : "Both together"}</small>
-                <div className="tot"><Money kes={bundle.reduce((t, b) => t + b.price, 0)} /></div>
+                <div className="tot"><Money prices={Object.fromEntries((["KES", "USD", "ZMW"] as const).flatMap((code) => { const values = bundle.map((b) => b.prices ? b.prices[code] : code === "KES" ? b.price : code === "USD" ? b.priceUsd : undefined); return values.every((v) => v !== undefined && v > 0) ? [[code, values.reduce<number>((sum, v) => sum + Math.round(v! * 100), 0) / 100]] : []; }))} /></div>
                 <BundleAdd slugs={bundle.map((b) => b.slug)} />
               </div>
             </div>
