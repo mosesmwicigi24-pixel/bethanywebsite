@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
 import { openNeema, openSearch } from "@/lib/ui-events";
+import { useWishlist } from "@/lib/wishlist";
 import { SITE } from "@/lib/site";
 
 /** Tablet/desktop header search field — opens the command-palette search. */
@@ -22,6 +24,21 @@ export function NavHelp() {
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.1A8 8 0 1 1 20 12z" /></svg>
       <span className="nav-lbl">Help</span>
     </button>
+  );
+}
+
+/** Header shortcut to /saved — shown only once something has been saved, so
+    the bar stays as quiet as it was for everyone else. Tablet and desktop
+    only (CSS); on phones the same link sits in the Browse sheet. */
+export function NavSaved() {
+  const { slugs } = useWishlist();
+  if (slugs.length === 0) return null;
+  return (
+    <Link className="nav-ico nav-saved" href="/saved" aria-label={`Saved items, ${slugs.length}`}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z" /></svg>
+      <span className="nav-lbl">Saved</span>
+      <span className="cart-dot">{slugs.length}</span>
+    </Link>
   );
 }
 

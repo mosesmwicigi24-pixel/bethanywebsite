@@ -7,7 +7,7 @@ import { SITE } from "@/lib/site";
 import { categoryHref } from "@/lib/categories";
 import { UserIcon, TruckIcon, CardIcon, ShieldIcon } from "./icons";
 import Neema from "./Neema";
-import { NavFind, NavHelp, TopBar } from "./NavExtras";
+import { NavFind, NavHelp, NavSaved, TopBar } from "./NavExtras";
 
 /* Shared site chrome: utility bar, nav (CSS-hover mega menu), footer, chat fab.
    All server components — interactivity is pure CSS.
@@ -32,6 +32,7 @@ export function Nav() {
           <CurrencyChip />
           <Search />
           <NavHelp />
+          <NavSaved />
           <NavCart />
           <Link className="nav-ico nav-acct" href="/orders" aria-label="My orders"><UserIcon /><span className="nav-lbl">Account</span></Link>
           <MobileMenu />

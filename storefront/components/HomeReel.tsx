@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useCart } from "@/lib/cart";
 import { Money } from "./Money";
 import { openNeema } from "@/lib/ui-events";
+import { useWishlist } from "@/lib/wishlist";
 
 /** One full-screen frame of the home reel: a product, or a CMS campaign. */
 export interface ReelFrame {
@@ -42,26 +43,6 @@ export interface ReelShelf {
 
 const STILL_MS = 6000;
 const CLIP_MS = 9000;
-
-/* Wishlist ("Like"): a slug list in localStorage, read as an external store so
-   the server render (nothing liked) and the client agree on first paint. */
-const WISH_KEY = "bh-wish-v1";
-const WISH_EVENT = "bh:wish";
-const wishStore = {
-  sub: (cb: () => void) => {
-    window.addEventListener("storage", cb);
-    window.addEventListener(WISH_EVENT, cb);
-    return () => { window.removeEventListener("storage", cb); window.removeEventListener(WISH_EVENT, cb); };
-  },
-  get: () => { try { return localStorage.getItem(WISH_KEY) ?? ""; } catch { return ""; } },
-  set: (slugs: string[]) => {
-    try { localStorage.setItem(WISH_KEY, JSON.stringify(slugs)); } catch { /* blocked storage */ }
-    window.dispatchEvent(new Event(WISH_EVENT));
-  },
-};
-const parseWish = (raw: string): string[] => {
-  try { const v = JSON.parse(raw); return Array.isArray(v) ? v : []; } catch { return []; }
-};
 
 /** "*word*" → gold italic emphasis, as in the CMS hero headlines. */
 function headline(t: string) {
@@ -101,8 +82,8 @@ export default function HomeReel({ shelves }: { shelves: ReelShelf[] }) {
   const [round, setRound] = useState(0); // restarts the current segment's countdown
   const [hold, setHold] = useState(false); // finger down / pointer over
   const [away, setAway] = useState(false); // scrolled off-screen or tab hidden
-  const wishRaw = useSyncExternalStore(wishStore.sub, wishStore.get, () => "");
-  const wish = useMemo(() => parseWish(wishRaw), [wishRaw]);
+  // "Like" writes the site-wide saved-items list (lib/wishlist.ts).
+  const { slugs: wish, toggle: toggleWish } = useWishlist();
   const [burst, setBurst] = useState<{ x: number; y: number; n: number } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
@@ -221,9 +202,7 @@ export default function HomeReel({ shelves }: { shelves: ReelShelf[] }) {
 
   const like = (fr: ReelFrame, force?: boolean) => {
     const id = fr.slug ?? fr.key;
-    const on = force ?? !wish.includes(id);
-    if (on === wish.includes(id)) return;
-    wishStore.set(on ? [...wish, id] : wish.filter((s) => s !== id));
+    toggleWish(id, force);
   };
 
   const share = async (fr: ReelFrame) => {
