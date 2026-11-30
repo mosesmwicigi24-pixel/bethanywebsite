@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useCatalog } from "./catalogClient";
 import { cartToken, postInterest, neemaSession } from "./interest";
 import { track } from "./analytics";
@@ -53,13 +53,15 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   const [token, setToken] = useState("");
   const [generation, setGeneration] = useState("");
+  const itemsRef = useRef<CartItem[]>([]);
+  const mutationQueue = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     try {
       const currentGeneration = cartGeneration(localStorage);
       setGeneration(currentGeneration);
       const savedCart = readCart(localStorage, currentGeneration);
-      if (savedCart) setItems(savedCart as CartItem[]);
+      if (savedCart) { itemsRef.current = savedCart as CartItem[]; setItems(itemsRef.current); }
     } catch { /* corrupted storage — start fresh */ }
     setToken(cartToken());
     setHydrated(true);
@@ -72,8 +74,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       window.alert("We cannot safely update this cart in this browser. Please contact us for help.");
       return;
     }
-    void mutateStoredCart(localStorage, navigator.locks, generation, items, update).then((result) => {
-      if (result.status === "updated") { setItems(result.items); onSuccess?.(); return; }
+    mutationQueue.current = mutationQueue.current.then(async () => {
+      const result = await mutateStoredCart(localStorage, navigator.locks, generation, itemsRef.current, update);
+      if (result.status === "updated") { itemsRef.current = result.items; setItems(result.items); onSuccess?.(); return; }
       if (result.status === "stale") {
         window.alert("Your cart changed in another tab. This page will refresh so you can try again.");
         window.location.reload();
@@ -81,7 +84,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         window.alert("Checkout is in progress or needs confirmation. Please wait or contact us before changing the cart.");
       }
     }).catch(() => window.alert("We could not safely save your cart. Please contact us for help."));
-  }, [generation, hydrated, items]);
+  }, [generation, hydrated]);
 
   const add = useCallback((slug: string, qty = 1, measurements?: Record<string, string>, size?: string) => {
     const p = bySlug(slug);
@@ -122,6 +125,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     const nextGeneration = crypto.randomUUID();
     localStorage.setItem(CART_GENERATION_KEY, nextGeneration);
     setGeneration(nextGeneration);
+    itemsRef.current = [];
     setItems([]);
   }, []);
   const { count, subtotal, subtotalUsd, totals } = useMemo(() => {
