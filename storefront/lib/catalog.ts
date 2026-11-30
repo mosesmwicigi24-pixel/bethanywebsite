@@ -147,7 +147,7 @@ function toProduct(hp: HubProduct, variant?: HubVariant): Product {
   // It is the card line plus the search/Neema text.
   const hubShort = hubT?.short_description?.trim() || undefined;
 
-  const priceRows = variant?.prices ?? hp.prices;
+  const priceRows = variant ? variant.prices : hp.prices?.filter((row) => row.product_variant_id == null);
   const prices = currencyPrices(priceRows);
   const oldPrices = currencyPrices(priceRows, true);
   const kes = prices.KES ?? 0;

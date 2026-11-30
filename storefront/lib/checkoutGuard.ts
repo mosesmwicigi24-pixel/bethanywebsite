@@ -31,3 +31,23 @@ export function claimCheckout(store: Storage, generation: string, items: unknown
 export function clearCheckoutClaim(store: Storage): void {
   store.removeItem(PENDING_CHECKOUT_KEY);
 }
+
+/** Serialize cart mutations with checkout across same-origin tabs. */
+export async function mutateStoredCart<T>(
+  store: Storage,
+  locks: LockManager,
+  generation: string,
+  expected: T[],
+  update: (items: T[]) => T[],
+): Promise<{ status: "updated"; items: T[] } | { status: "locked" | "pending" | "stale" }> {
+  return locks.request("bethany-checkout", { ifAvailable: true }, (lock) => {
+    if (!lock) return { status: "locked" as const };
+    if (store.getItem(PENDING_CHECKOUT_KEY)) return { status: "pending" as const };
+    if (cartGeneration(store) !== generation) return { status: "stale" as const };
+    const current = (readCart(store, generation) ?? []) as T[];
+    if (JSON.stringify(current) !== JSON.stringify(expected)) return { status: "stale" as const };
+    const next = update(current);
+    if (!writeCartIfCurrent(store, generation, next)) return { status: "stale" as const };
+    return { status: "updated" as const, items: next };
+  });
+}

@@ -8,7 +8,7 @@ const { getCatalog, clearCatalogMemo } = require('../lib/catalog.ts');
 const { priceFor, oldPriceFor, needsVariantSelection } = require('../lib/products.ts');
 const { buildOnlineOrder, submitOnlineOrder } = require('../lib/hub.ts');
 const { cartPrices } = require('../lib/cartPricing.ts');
-const { claimCheckout, clearCheckoutClaim, CART_STORAGE_KEY, CART_GENERATION_KEY, writeCartIfCurrent, readCart } = require('../lib/checkoutGuard.ts');
+const { claimCheckout, clearCheckoutClaim, CART_STORAGE_KEY, CART_GENERATION_KEY, writeCartIfCurrent, readCart, mutateStoredCart } = require('../lib/checkoutGuard.ts');
 const row = (currency_code, regular_price, sale_price = null) => ({ currency_code, regular_price: String(regular_price), sale_price: sale_price === null ? null : String(sale_price), effective_price: sale_price === null ? regular_price : sale_price, product_variant_id: 1 });
 const product = { id: 1, slug: 'collar', sku: 'A', product_type: 'variable', status: 'active', is_producible: false, translations: [{language_code:'en',name:'Collar'}] };
 const variants = [
@@ -113,4 +113,26 @@ test('a failed variant fetch cannot turn a variable product into a purchasable s
   clearCatalogMemo();
   const catalog = await getCatalog();
   assert.equal(catalog.find(x => x.slug === 'collar'), undefined);
+});
+
+
+test('a second tab cannot mutate a cart while checkout holds the shared lock', async () => {
+  const data = new Map();
+  const storage = {getItem:key => data.get(key) ?? null, setItem:(key,value) => data.set(key,value), removeItem:key => data.delete(key)};
+  const cart = [{slug:'collar--v11',qty:1}];
+  writeCartIfCurrent(storage, 'initial', cart);
+  let held = true;
+  const locks = {request: async (_name, _opts, callback) => callback(held ? null : {name:'bethany-checkout'})};
+  const blocked = await mutateStoredCart(storage, locks, 'initial', cart, items => [...items, {slug:'collar--v12',qty:1}]);
+  assert.equal(blocked.status, 'locked');
+  assert.deepEqual(readCart(storage, 'initial'), cart);
+  held = false;
+  assert.equal(claimCheckout(storage, 'initial', cart, 'checkout-1'), 'claimed');
+  const stillBlocked = await mutateStoredCart(storage, locks, 'initial', cart, items => [...items, {slug:'collar--v12',qty:1}]);
+  assert.equal(stillBlocked.status, 'pending');
+  assert.deepEqual(readCart(storage, 'initial'), cart);
+  clearCheckoutClaim(storage);
+  const updated = await mutateStoredCart(storage, locks, 'initial', cart, items => [...items, {slug:'collar--v12',qty:1}]);
+  assert.equal(updated.status, 'updated');
+  assert.equal(readCart(storage, 'initial').length, 2);
 });

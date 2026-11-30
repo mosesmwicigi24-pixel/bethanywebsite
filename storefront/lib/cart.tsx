@@ -6,7 +6,7 @@ import { cartToken, postInterest, neemaSession } from "./interest";
 import { track } from "./analytics";
 import { externalId, needsVariantSelection, type CurrencyPrices } from "./products";
 import { cartPrices } from "./cartPricing";
-import { CART_STORAGE_KEY, CART_GENERATION_KEY, cartGeneration, readCart, writeCartIfCurrent } from "./checkoutGuard";
+import { CART_STORAGE_KEY, CART_GENERATION_KEY, cartGeneration, readCart, mutateStoredCart } from "./checkoutGuard";
 
 export interface CartItem {
   /** unique line key — producible items with measurements get their own line */
@@ -65,55 +65,56 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setHydrated(true);
   }, []);
 
-  useEffect(() => {
-    if (hydrated && generation) writeCartIfCurrent(localStorage, generation, items);
-  }, [items, hydrated, generation]);
-
   const { bySlug } = useCatalog();
 
-  const add = useCallback((slug: string, qty = 1, measurements?: Record<string, string>, size?: string) => {
-    if (!generation || cartGeneration(localStorage) !== generation) {
-      window.alert("Your cart changed in another tab. This page will refresh so you can add the item again.");
-      window.location.reload();
+  const mutate = useCallback((update: (items: CartItem[]) => CartItem[], onSuccess?: () => void) => {
+    if (!hydrated || !generation || !navigator.locks) {
+      window.alert("We cannot safely update this cart in this browser. Please contact us for help.");
       return;
     }
+    void mutateStoredCart(localStorage, navigator.locks, generation, items, update).then((result) => {
+      if (result.status === "updated") { setItems(result.items); onSuccess?.(); return; }
+      if (result.status === "stale") {
+        window.alert("Your cart changed in another tab. This page will refresh so you can try again.");
+        window.location.reload();
+      } else {
+        window.alert("Checkout is in progress or needs confirmation. Please wait or contact us before changing the cart.");
+      }
+    }).catch(() => window.alert("We could not safely save your cart. Please contact us for help."));
+  }, [generation, hydrated, items]);
+
+  const add = useCallback((slug: string, qty = 1, measurements?: Record<string, string>, size?: string) => {
     const p = bySlug(slug);
     if (!p) return;
     if (needsVariantSelection(p)) {
-      // All entry points, including older shortcuts, must choose an actual variant.
       window.location.assign(`/product/${encodeURIComponent(p.slug)}#look`);
       return;
     }
-    track("add_to_cart", {
-      currency: "KES",
-      value: (p?.price ?? 0) * qty,
-      items: [{ item_id: externalId(slug), item_name: p?.name, price: p?.price, quantity: qty, item_variant: size }],
-    });
-    setItems((prev) => {
+    mutate((prev) => {
       if (measurements && Object.keys(measurements).length > 0) {
-        // each measured item is its own production line
         return [...prev, { key: `${slug}#${prev.length}-${Math.random().toString(36).slice(2, 7)}`, slug, qty, measurements }];
       }
-      // ready-made lines merge per slug+size
       const key = size ? `${slug}@${size}` : slug;
       const found = prev.find((i) => i.key === key);
       return found
         ? prev.map((i) => (i === found ? { ...i, qty: i.qty + qty } : i))
         : [...prev, { key, slug, qty, size }];
+    }, () => {
+      track("add_to_cart", {
+        currency: "KES", value: p.price * qty,
+        items: [{ item_id: externalId(slug), item_name: p.name, price: p.price, quantity: qty, item_variant: size }],
+      });
+      setOpen(true);
     });
-    setOpen(true);
-  }, [bySlug, generation]);
+  }, [bySlug, mutate]);
 
   const setQty = useCallback((key: string, qty: number) => {
-    setItems((prev) =>
-      qty <= 0 ? prev.filter((i) => i.key !== key)
-        : prev.map((i) => (i.key === key ? { ...i, qty } : i)),
-    );
-  }, []);
+    mutate((prev) => qty <= 0 ? prev.filter((i) => i.key !== key) : prev.map((i) => i.key === key ? { ...i, qty } : i));
+  }, [mutate]);
 
   const remove = useCallback((key: string) => {
-    setItems((prev) => prev.filter((i) => i.key !== key));
-  }, []);
+    mutate((prev) => prev.filter((i) => i.key !== key));
+  }, [mutate]);
 
   const clear = useCallback(() => {
     // Clear durable cart before a checkout releases its duplicate-order guard.
