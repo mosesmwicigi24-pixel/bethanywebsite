@@ -327,7 +327,7 @@ export default async function ProductPage(
         )}
       </div>
 
-      <ProductRail eyebrow="Complete the altar" title="You May Also Like" products={also} small tight className="pdp-related" />
+      <ProductRail eyebrow="Complete the altar" title="You May Also Like" products={also} small tight compact className="pdp-related" />
 
         {(GUIDES_FOR_ROOT[rootCategory(parent.category)] ?? []).length > 0 && (
           <section className="cat-related wrap">
