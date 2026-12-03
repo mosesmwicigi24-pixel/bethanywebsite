@@ -296,7 +296,8 @@ export async function getCatalog(): Promise<Product[]> {
   const hubProducts = all.filter((p) => p.status !== "archived");
   if (!hubProducts.length) {
     // Hub unreachable — fall back to the curated set so the site still serves.
-    return Object.values(curated) as Product[];
+    // (De-duplicated: a product can sit under two keys while its slug is renamed.)
+    return [...new Set(Object.values(curated))] as Product[];
   }
 
   const out: Product[] = [];
