@@ -120,16 +120,18 @@ export function buildOnlineOrder(
   };
 }
 
-/** Best-effort live submission to the hub's guest-checkout bridge
-    (POST /api/v1/storefront/orders — bethany-house PR #141). Returns the
-    hub's order number + payment link when configured and reachable; null
-    means demo mode (no hub URL set, or the call failed) and the
-    storefront confirms locally instead. */
-export async function submitOnlineOrder(draft: OnlineOrderDraft): Promise<{ orderNumber: string; paymentLink?: string; paymentToken?: string } | null> {
-  if (!HUB) return null;
+type CheckoutResult =
+  | { outcome: "confirmed"; orderNumber: string; paymentLink?: string; paymentToken?: string }
+  | { outcome: "rejected" | "unconfirmed" };
+
+/** Hub owns order confirmation. The browser repeats an uncertain checkout using the same request ID. */
+export async function submitOnlineOrder(
+  draft: OnlineOrderDraft, requestId: string, verifiedSession?: string,
+): Promise<CheckoutResult> {
+  if (!HUB) return { outcome: "unconfirmed" };
   try {
     const body = {
-      client_request_id: crypto.randomUUID(),
+      client_request_id: requestId,
       country_code: draft.country_code,
       customer: {
         first_name: draft.customer.first_name,
@@ -155,14 +157,19 @@ export async function submitOnlineOrder(draft: OnlineOrderDraft): Promise<{ orde
     };
     const r = await fetch(`${HUB}/storefront/orders`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers: {
+        "Content-Type": "application/json", Accept: "application/json",
+        ...(verifiedSession ? { "X-BH-Session": verifiedSession } : {}),
+      },
       body: JSON.stringify(body),
     });
-    if (!r.ok) return null;
+    if (!r.ok) return { outcome: [400, 422].includes(r.status) ? "rejected" : "unconfirmed" };
     const data = await r.json();
-    return { orderNumber: data.order?.order_number, paymentLink: data.payment_link ?? undefined, paymentToken: data.order?.payment_token ?? undefined };
+    const orderNumber = data.order?.order_number;
+    if (typeof orderNumber !== "string" || !orderNumber.trim()) return { outcome: "unconfirmed" };
+    return { outcome: "confirmed", orderNumber, paymentLink: data.payment_link ?? undefined, paymentToken: data.order?.payment_token ?? undefined };
   } catch {
-    return null;
+    return { outcome: "unconfirmed" };
   }
 }
 

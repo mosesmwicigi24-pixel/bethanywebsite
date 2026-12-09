@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Crumbs from "./Crumbs";
 import { Money } from "./Money";
 import { useCart, FREE_DELIVERY_AT, DELIVERY_FEE } from "@/lib/cart";
@@ -14,6 +14,28 @@ import { saveOrder } from "@/lib/orders";
 import { cartToken, rotateCartToken, postInterest } from "@/lib/interest";
 import { useRouter } from "next/navigation";
 import { SITE } from "@/lib/site";
+import { getSession } from "@/lib/lookup";
+
+type PendingCheckout = { fingerprint: string; id: string };
+const PENDING_CHECKOUT = "bh-checkout-pending-v1";
+
+function readPendingCheckout(): PendingCheckout | null {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(PENDING_CHECKOUT) || "null");
+    return value && typeof value.id === "string" && typeof value.fingerprint === "string" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function keepPendingCheckout(value: PendingCheckout | null) {
+  try {
+    if (value) sessionStorage.setItem(PENDING_CHECKOUT, JSON.stringify(value));
+    else sessionStorage.removeItem(PENDING_CHECKOUT);
+  } catch {
+    // The mounted checkout still retains the retry key in memory.
+  }
+}
 
 type Pay = "mpesa" | "card" | "cash_on_delivery";
 type Delivery = "delivery" | "pickup";
@@ -40,6 +62,10 @@ export default function CheckoutClient() {
   const [address, setAddress] = useState("");
   const [delivery, setDelivery] = useState<Delivery>("delivery");
   const [pay, setPay] = useState<Pay>("mpesa");
+  const [busy, setBusy] = useState(false);
+  const [checkoutError, setCheckoutError] = useState("");
+  const submitting = useRef(false);
+  const pending = useRef<PendingCheckout | null>(null);
 
   // ── The hub's currency rule, read from the phone number ──────────────
   // +254 / 07xx / 01xx → Kenya → KES; other international prefix → USD.
@@ -68,54 +94,87 @@ export default function CheckoutClient() {
 
   const placeOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    const draft = buildOnlineOrder(items, {
-      currency, countryCode, firstName, lastName, phone, email: email || undefined, church,
-      deliveryMethod: delivery, paymentMethod: pay,
-      address: delivery === "delivery" ? address : undefined,
-      city: delivery === "delivery" ? (isKE ? county : undefined) : undefined,
-      resolve: bySlug,
-    });
-    const live = await submitOnlineOrder(draft);
-    const ref = live?.orderNumber ?? `ORD-${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
-    saveOrder({
-      ref,
-      placedAt: new Date().toISOString(),
-      currency,
-      items: items.map((i) => {
-        const pr = bySlug(i.slug);
-        return {
-          slug: i.slug,
-          name: pr?.name ?? i.slug,
-          qty: i.qty,
-          unit: pr ? (currency === "KES" ? pr.price : pr.priceUsd) : 0,
-          measurements: i.measurements,
-          size: i.size,
-        };
-      }),
-      subtotal: sub,
-      delivery: deliveryFee,
-      total,
-      paymentMethod: pay,
-      deliveryMethod: delivery,
-      customer: { name: `${firstName} ${lastName}`.trim(), phone, church: church || undefined },
-      address: delivery === "delivery" ? address : undefined,
-      city: delivery === "delivery" && isKE ? county : undefined,
-      countryCode,
-      paymentLink: live?.paymentLink,
-      paymentToken: live?.paymentToken,
-      email: email || undefined,
-    });
-    // Close this cart out in the interest ledger as an ONLINE order (with the
-    // order ref + who bought), then rotate the token so the next cart is fresh.
-    postInterest({
-      token: cartToken(),
-      status: "online_order",
-      orderRef: ref,
-      customer: { name: `${firstName} ${lastName}`.trim(), phone, church: church || undefined },
-    });
-    rotateCartToken();
-    clear();
-    router.push(`/order/${encodeURIComponent(ref)}`);
+    if (submitting.current) return;
+    submitting.current = true;
+    setBusy(true);
+    setCheckoutError("");
+    try {
+      const draft = buildOnlineOrder(items, {
+        currency, countryCode, firstName, lastName, phone, email: email || undefined, church,
+        deliveryMethod: delivery, paymentMethod: pay,
+        address: delivery === "delivery" ? address : undefined,
+        city: delivery === "delivery" ? (isKE ? county : undefined) : undefined,
+        resolve: bySlug,
+      });
+      const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(draft)));
+      const fingerprint = Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
+      const previous = pending.current ?? readPendingCheckout();
+      if (previous && previous.fingerprint !== fingerprint) {
+        setCheckoutError("Your earlier checkout is still unconfirmed. Retry with the same details or contact us before starting a different order.");
+        return;
+      }
+      const attempt = previous ?? { id: crypto.randomUUID(), fingerprint };
+      pending.current = attempt;
+      keepPendingCheckout(attempt);
+      const live = await submitOnlineOrder(draft, attempt.id, getSession()?.token);
+      if (live.outcome !== "confirmed") {
+        if (live.outcome === "rejected") {
+          pending.current = null;
+          keepPendingCheckout(null);
+        }
+        setCheckoutError(live.outcome === "rejected"
+          ? "We couldn’t accept these order details. Please review your cart and try again."
+          : "We couldn’t confirm your order yet. Your cart is saved. Retry with these same details before paying.");
+        return;
+      }
+      const ref = live.orderNumber;
+      saveOrder({
+        ref,
+        placedAt: new Date().toISOString(),
+        currency,
+        items: items.map((i) => {
+          const pr = bySlug(i.slug);
+          return {
+            slug: i.slug,
+            name: pr?.name ?? i.slug,
+            qty: i.qty,
+            unit: pr ? (currency === "KES" ? pr.price : pr.priceUsd) : 0,
+            measurements: i.measurements,
+            size: i.size,
+          };
+        }),
+        subtotal: sub,
+        delivery: deliveryFee,
+        total,
+        paymentMethod: pay,
+        deliveryMethod: delivery,
+        customer: { name: `${firstName} ${lastName}`.trim(), phone, church: church || undefined },
+        address: delivery === "delivery" ? address : undefined,
+        city: delivery === "delivery" && isKE ? county : undefined,
+        countryCode,
+        paymentLink: live.paymentLink,
+        paymentToken: live.paymentToken,
+        email: email || undefined,
+      });
+      // Close this cart out in the interest ledger as an ONLINE order (with the
+      // order ref + who bought), then rotate the token so the next cart is fresh.
+      postInterest({
+        token: cartToken(),
+        status: "online_order",
+        orderRef: ref,
+        customer: { name: `${firstName} ${lastName}`.trim(), phone, church: church || undefined },
+      });
+      rotateCartToken();
+      pending.current = null;
+      keepPendingCheckout(null);
+      clear();
+      router.push(`/order/${encodeURIComponent(ref)}`);
+    } catch {
+      setCheckoutError("Checkout could not finish. Please keep your cart and try again.");
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
   };
 
   if (hydrated && items.length === 0) {
@@ -218,8 +277,9 @@ export default function CheckoutClient() {
               </label>
             )}
           </div>
-          <button className="pill pill-gold co-place" type="submit">
-            Place order · {formatMoney(total, currency)}
+          {checkoutError && <p role="alert" className="muted-cap">{checkoutError}</p>}
+          <button className="pill pill-gold co-place" type="submit" disabled={busy}>
+            {busy ? "Checking your order…" : `Place order · ${formatMoney(total, currency)}`}
           </button>
           <p className="muted-cap" style={{ marginTop: 12 }}>
             {hasMto && "Made-to-order items are sewn after payment confirmation. "}
