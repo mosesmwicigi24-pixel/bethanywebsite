@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
-import { Plus_Jakarta_Sans, Fraunces, Manrope } from "next/font/google";
 import { UtilityBar, Nav, Footer, ChatFab } from "@/components/chrome";
 import SeasonRibbon from "@/components/SeasonRibbon";
 import { CartProvider } from "@/lib/cart";
@@ -19,27 +18,11 @@ import { GoogleAnalytics } from "@next/third-parties/google";
 import JsonLd from "@/components/JsonLd";
 import { SITE } from "@/lib/site";
 import { organizationJsonLd } from "@/lib/seo";
+import "@fontsource-variable/plus-jakarta-sans";
+import "@fontsource-variable/manrope";
+import "@fontsource-variable/fraunces";
+import "@fontsource-variable/fraunces/wght-italic.css";
 import "./globals.css";
-
-const jakarta = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
-  variable: "--font-jakarta",
-});
-
-// Tablet/desktop header and hero type (jojosfashion.com's face).
-const manrope = Manrope({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-manrope",
-});
-
-const fraunces = Fraunces({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  style: ["normal", "italic"],
-  variable: "--font-fraunces",
-});
 
 // viewport-fit=cover enables iOS safe-area insets (Dynamic Island +
 // home indicator); themeColor matches the navy nav behind the status bar.
@@ -86,7 +69,7 @@ export const metadata: Metadata = {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const [catalog, siteTheme, insights] = await Promise.all([getCatalog(), getSiteTheme(), getInsights()]);
   return (
-    <html lang="en" className={`${jakarta.variable} ${fraunces.variable} ${manrope.variable}`}>
+    <html lang="en">
       <body>
         <JsonLd data={organizationJsonLd()} />
         <CurrencyProvider>
