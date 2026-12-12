@@ -2,12 +2,12 @@
 
 import { useId, useState } from "react";
 import { useCart } from "@/lib/cart";
+import { NEEMA_HANDOFF_WHATSAPP } from "@/lib/neemaHandoffMessage";
 
-export default function WebsiteHandoff({ label, sessionId, enquiry, fallbackHref }: {
+export default function WebsiteHandoff({ label, sessionId, enquiry }: {
   label: string;
   sessionId: string;
   enquiry: string;
-  fallbackHref: string;
 }) {
   const { items, saveForHandoff } = useCart();
   const phoneId = useId();
@@ -67,7 +67,7 @@ export default function WebsiteHandoff({ label, sessionId, enquiry, fallbackHref
       {saved?.status !== "linked" && <button className="neema-action" type="submit" disabled={busy}>
         {busy ? "Saving enquiry…" : saved ? "Refresh WhatsApp link" : "Save and continue"}
       </button>}
-      {error && <a href={fallbackHref} className="neema-action" target="_blank" rel="noopener noreferrer">Open WhatsApp without linking</a>}
+      {error && <a href={NEEMA_HANDOFF_WHATSAPP} className="neema-action" target="_blank" rel="noopener noreferrer">Open WhatsApp without linking</a>}
     </div>
   </form>;
 }
