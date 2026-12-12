@@ -11,7 +11,7 @@ import { externalId, formatMoney, needsVariantSelection, type Currency } from "@
 import { useCatalog } from "@/lib/catalogClient";
 import { buildOnlineOrder, measurementsToNote, previewOnlineOrder, submitOnlineOrder, type CheckoutQuote } from "@/lib/hub";
 import { saveOrder } from "@/lib/orders";
-import { cartToken, rotateCartToken, postInterest } from "@/lib/interest";
+import { cartToken, postInterest } from "@/lib/interest";
 import { CART_STORAGE_KEY, CART_GENERATION_KEY, coordinateCart, claimCoordinatedCheckout, clearCoordinatedCheckoutClaim } from "@/lib/checkoutGuard";
 import { useRouter } from "next/navigation";
 import { SITE } from "@/lib/site";
@@ -207,7 +207,6 @@ export default function CheckoutClient() {
       customer: { name: `${firstName} ${lastName}`.trim(), phone, church: church || undefined },
     });
     clear(nextGeneration);
-    rotateCartToken();
     router.push(`/order/${encodeURIComponent(ref)}`);
     } catch {
       setOrderError("We could not safely complete checkout. Your cart has been kept; please contact us before trying again.");

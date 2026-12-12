@@ -2,7 +2,7 @@
 
 import { ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useCatalog } from "./catalogClient";
-import { cartToken, postInterest, neemaSession } from "./interest";
+import { cartToken, rotateCartToken, saveInterestForHandoff, neemaSession } from "./interest";
 import { track } from "./analytics";
 import { externalId, needsVariantSelection, type CurrencyPrices, type MeasurementProfile } from "./products";
 import { cartPrices } from "./cartPricing";
@@ -37,6 +37,7 @@ interface CartCtx {
   remove: (key: string) => void;
   clear: (nextGeneration: string) => void;
   setOpen: (o: boolean) => void;
+  saveForHandoff: () => Promise<string | null>;
 }
 
 const Ctx = createContext<CartCtx | null>(null);
@@ -55,6 +56,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [generation, setGeneration] = useState("");
   const itemsRef = useRef<CartItem[]>([]);
   const mutationQueue = useRef<Promise<void>>(Promise.resolve());
+  const interestQueue = useRef<Promise<string | null>>(Promise.resolve(null));
 
   useEffect(() => {
     try {
@@ -123,6 +125,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     // Checkout already cleared durable state inside the IDB-coordinated
     // transaction; update React only after it commits.
     setGeneration(nextGeneration);
+    setToken(rotateCartToken());
     itemsRef.current = [];
     setItems([]);
   }, []);
@@ -132,27 +135,39 @@ export function CartProvider({ children }: { children: ReactNode }) {
     return { count, totals, subtotal: totals.KES ?? 0, subtotalUsd: totals.USD ?? 0 };
   }, [items, bySlug]);
 
-  // Mirror the cart to the Hub interest ledger (server-side, via /api/cart),
-  // debounced so a burst of edits sends one write. Keyed by the cross-channel
-  // token so WhatsApp/Messenger can resume the same cart. Best-effort — a
-  // failure just means this beat isn't mirrored; the cart still works locally.
-  useEffect(() => {
-    if (!hydrated || !token || items.length === 0) return;
-    const id = setTimeout(() => {
-      postInterest({
+  const saveForHandoff = useCallback(() => {
+    const save = interestQueue.current.then(async () => {
+      await mutationQueue.current;
+      if (!hydrated || !token || !items.length) return null;
+      const snapshot = JSON.stringify(items);
+      const current = () => items === itemsRef.current
+        && cartGeneration(localStorage) === generation && cartToken() === token
+        && JSON.stringify(readCart(localStorage, generation)) === snapshot;
+      if (!current()) return null;
+
+      const savedToken = await saveInterestForHandoff({
         token,
         sessionId: neemaSession(),
         items: items.map((i) => ({ slug: i.slug, quantity: i.qty, measurements: i.measurements, size: i.size })),
         subtotal,
         currency: "KES",
-        sourcePath: typeof location !== "undefined" ? location.pathname : undefined,
+        sourcePath: window.location.pathname,
       });
-    }, 1200);
-    return () => clearTimeout(id);
-  }, [items, hydrated, token, subtotal]);
+      return savedToken && current() ? savedToken : null;
+    });
+    // Complete any earlier mirror before writing this snapshot for the handoff.
+    interestQueue.current = save.catch(() => null);
+    return interestQueue.current;
+  }, [generation, hydrated, items, subtotal, token]);
+
+  useEffect(() => {
+    if (!hydrated || !token || items.length === 0) return;
+    const timer = setTimeout(() => { void saveForHandoff(); }, 1200);
+    return () => clearTimeout(timer);
+  }, [hydrated, items, saveForHandoff, token]);
 
   return (
-    <Ctx.Provider value={{ items, count, subtotal, subtotalUsd, totals, open, hydrated, token, generation, add, setQty, remove, clear, setOpen }}>
+    <Ctx.Provider value={{ items, count, subtotal, subtotalUsd, totals, open, hydrated, token, generation, add, setQty, remove, clear, setOpen, saveForHandoff }}>
       {children}
     </Ctx.Provider>
   );

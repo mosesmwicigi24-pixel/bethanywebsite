@@ -470,14 +470,15 @@ export interface InterestCartPayload {
 }
 
 /** Upsert the live cart into the Hub interest ledger (POST /storefront/interest-carts).
-    Keyed on `token`; last write wins. Returns the token on success, null otherwise. */
-export async function upsertInterestCart(p: InterestCartPayload): Promise<{ token: string } | null> {
+    Keyed on `token`; last write wins. Returns the saved token and status, or null. */
+export async function upsertInterestCart(p: InterestCartPayload): Promise<{ token: string; status: string } | null> {
   if (!HUB || !p.token || !p.items?.length) return null;
   const cust = p.customer && (p.customer.phone || p.customer.name || p.customer.church) ? p.customer : undefined;
   try {
     const r = await fetch(`${HUB}/storefront/interest-carts`, {
       method: "POST",
       headers: hubHeaders(),
+      signal: AbortSignal.timeout(5_000),
       body: JSON.stringify({
         client_request_id: crypto.randomUUID(),
         token: p.token,
@@ -493,7 +494,10 @@ export async function upsertInterestCart(p: InterestCartPayload): Promise<{ toke
       }),
     });
     if (!r.ok) return null;
-    return { token: p.token };
+    const { interest_cart: cart } = await r.json();
+    return cart?.token === p.token && typeof cart.status === "string"
+      ? { token: cart.token, status: cart.status }
+      : null;
   } catch {
     return null;
   }
