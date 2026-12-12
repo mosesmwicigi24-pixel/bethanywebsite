@@ -735,5 +735,5 @@ export async function POST(request: Request): Promise<Response> {
     }),
   );
 
-  return Response.json(reply);
+  return Response.json({ ...reply, durableHandoff: durableHandoffEnabled() });
 }

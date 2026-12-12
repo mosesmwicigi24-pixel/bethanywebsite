@@ -96,7 +96,8 @@ function WhatsAppHandoff({ href, label }: { href: string; label: string }) {
   </>;
 }
 
-export default function Neema({ durableHandoff = false }: { durableHandoff?: boolean }) {
+export default function Neema() {
+  const [durableHandoff, setDurableHandoff] = useState(false);
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Msg[]>([WELCOME]);
   const [input, setInput] = useState("");
@@ -170,7 +171,8 @@ export default function Neema({ durableHandoff = false }: { durableHandoff?: boo
           }),
         });
         if (!res.ok) throw new Error(String(res.status));
-        const reply = (await res.json()) as NeemaReply;
+        const reply = (await res.json()) as NeemaReply & { durableHandoff?: boolean };
+        setDurableHandoff(reply.durableHandoff === true);
         setMessages((m) => [...m, { role: "assistant", content: reply.message, reply }]);
       } catch {
         setMessages((m) => [
