@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Img from "./Img";
+import WebsiteHandoff from "./WebsiteHandoff";
 import { Price } from "./Money";
 import { useCatalog } from "@/lib/catalogClient";
 import { useCart } from "@/lib/cart";
@@ -96,6 +97,7 @@ function WhatsAppHandoff({ href, label }: { href: string; label: string }) {
 }
 
 export default function Neema() {
+  const [durableHandoff, setDurableHandoff] = useState(false);
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Msg[]>([WELCOME]);
   const [input, setInput] = useState("");
@@ -169,7 +171,8 @@ export default function Neema() {
           }),
         });
         if (!res.ok) throw new Error(String(res.status));
-        const reply = (await res.json()) as NeemaReply;
+        const reply = (await res.json()) as NeemaReply & { durableHandoff?: boolean };
+        setDurableHandoff(reply.durableHandoff === true);
         setMessages((m) => [...m, { role: "assistant", content: reply.message, reply }]);
       } catch {
         setMessages((m) => [
@@ -230,6 +233,10 @@ export default function Neema() {
     },
     [forms, sending, pageContext],
   );
+
+  const enquiry = [...messages].reverse().find(m => m.role === "user")?.content;
+  const latestHasWhatsApp = messages.at(-1)?.reply?.actions
+    .some(a => a.type === "whatsapp" || a.type === "request_quote");
 
   return (
     <>
@@ -305,6 +312,10 @@ export default function Neema() {
                       const label = a.label;
                       // External handoff — always an absolute wa.me URL, opened in a new tab.
                       if (a.type === "whatsapp" || a.type === "request_quote") {
+                        if (durableHandoff && sid.current && enquiry) {
+                          return <WebsiteHandoff key={j} sessionId={sid.current} enquiry={enquiry}
+                            label={label} fallbackHref={DEFAULT_WA} />;
+                        }
                         return <WhatsAppHandoff key={j} href={waHref(a.value)} label={label} />;
                       }
                       // The closer: one-tap add to cart. Ready-made items drop straight into
@@ -356,6 +367,12 @@ export default function Neema() {
               </div>
             ))}
 
+            {durableHandoff && sid.current && enquiry && !loading && !latestHasWhatsApp && (
+              <div className="neema-turn assistant">
+                <WebsiteHandoff sessionId={sid.current} enquiry={enquiry}
+                  label="Continue on WhatsApp" fallbackHref={DEFAULT_WA} />
+              </div>
+            )}
             {loading && (
               <div className="neema-turn assistant">
                 <div className="neema-bubble neema-typing"><i></i><i></i><i></i></div>

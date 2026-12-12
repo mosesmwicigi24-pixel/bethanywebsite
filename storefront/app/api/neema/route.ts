@@ -16,6 +16,7 @@ import {
 import type { Product } from "@/lib/products";
 import { chatChain, providerChat, type LlmMessage, type LlmTool, type ProviderCfg } from "@/lib/llm";
 import { getOrCreateVid } from "@/lib/vid";
+import { durableHandoffEnabled, webSession } from "@/lib/neemaHandoffServer";
 
 /* ============================================================
    Neema AI gateway — the single server-side entry for every AI
@@ -363,10 +364,12 @@ function waHandoff(products: { slug: string }[], catalog: Product[]): string {
 
 async function runAgent(req: NeemaRequest, visitorId?: string): Promise<NeemaReply> {
   const lastUser = [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+  const sessionId = req.sessionId || "anon";
+  const scoped = durableHandoffEnabled() ? await webSession(sessionId) : sessionId;
   const r = await fetch(AGENT_URL as string, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Storefront-Key": AGENT_KEY as string },
-    body: JSON.stringify({ session_id: req.sessionId || "anon", message: lastUser, visitor_id: visitorId }),
+    body: JSON.stringify({ session_id: scoped, message: lastUser, visitor_id: visitorId }),
     signal: AbortSignal.timeout(30_000),
   });
   if (!r.ok) throw new Error(`agent ${r.status}`);
@@ -732,5 +735,5 @@ export async function POST(request: Request): Promise<Response> {
     }),
   );
 
-  return Response.json(reply);
+  return Response.json({ ...reply, durableHandoff: durableHandoffEnabled() });
 }
