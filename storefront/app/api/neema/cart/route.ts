@@ -6,6 +6,7 @@ import {
   type InterestOutcome,
 } from "@/lib/hub";
 import { getOrCreateVid } from "@/lib/vid";
+import { durableHandoffEnabled, rememberSavedCart } from "@/lib/neemaHandoffServer";
 
 /* ============================================================
    /api/neema/cart — the storefront's write path into the Hub interest ledger.
@@ -109,5 +110,6 @@ export async function POST(request: Request): Promise<Response> {
     sourcePath: typeof body.sourcePath === "string" ? body.sourcePath.slice(0, 200) : undefined,
   });
   const resumable = res?.status === "active_cart" || res?.status === "checkout_started";
+  if (durableHandoffEnabled() && resumable && res?.token === token) await rememberSavedCart(token);
   return Response.json({ ok: Boolean(res), token: res?.token ?? token, resumable });
 }

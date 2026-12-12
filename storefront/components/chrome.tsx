@@ -7,6 +7,7 @@ import { SITE } from "@/lib/site";
 import { categoryHref } from "@/lib/categories";
 import { UserIcon, TruckIcon, CardIcon, ShieldIcon } from "./icons";
 import Neema from "./Neema";
+import { durableHandoffEnabled } from "@/lib/neemaHandoffServer";
 import { NavFind, NavHelp, NavSaved, TopBar } from "./NavExtras";
 
 /* Shared site chrome: utility bar, nav (CSS-hover mega menu), footer, chat fab.
@@ -173,5 +174,5 @@ export function Footer() {
 
 /** Floating launcher + Neema chat panel (client widget). */
 export function ChatFab() {
-  return <Neema />;
+  return <Neema durableHandoff={durableHandoffEnabled()} />;
 }
