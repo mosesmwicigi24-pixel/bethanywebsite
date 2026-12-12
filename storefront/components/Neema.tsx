@@ -7,6 +7,7 @@ import Img from "./Img";
 import { Price } from "./Money";
 import { useCatalog } from "@/lib/catalogClient";
 import { useCart } from "@/lib/cart";
+import { whatsappCartHref } from "@/lib/interest";
 import { useCurrency } from "@/lib/currency";
 import type { NeemaReply } from "@/lib/neema";
 import { OPEN_NEEMA } from "@/lib/ui-events";
@@ -62,6 +63,37 @@ const waHref = (v?: string): string => {
   const digits = (v || "").replace(/\D/g, "");
   return digits.length >= 9 ? `https://wa.me/${digits}` : DEFAULT_WA;
 };
+
+function WhatsAppHandoff({ href, label }: { href: string; label: string }) {
+  const { token, items, saveForHandoff } = useCart();
+  const [saving, setSaving] = useState(false);
+  const [prepared, setPrepared] = useState<{ save: typeof saveForHandoff; href: string; link: string | null }>();
+  const current = prepared?.save === saveForHandoff && prepared.href === href ? prepared : undefined;
+
+  if (!items.length || !whatsappCartHref(href, token)) {
+    return <a className="neema-action" href={href} target="_blank" rel="noopener noreferrer">{label}</a>;
+  }
+  if (current?.link) {
+    return <a className="neema-action" href={current.link} target="_blank" rel="noopener noreferrer">Open WhatsApp with cart</a>;
+  }
+
+  const prepare = async () => {
+    setSaving(true);
+    const savedToken = await saveForHandoff();
+    setPrepared({ save: saveForHandoff, href, link: savedToken ? whatsappCartHref(href, savedToken) : null });
+    setSaving(false);
+  };
+
+  return <>
+    <button className="neema-action" type="button" disabled={saving} onClick={() => void prepare()}>
+      {saving ? "Saving cart…" : current ? "Retry cart save" : label}
+    </button>
+    {current && !saving && <>
+      <span className="neema-sub" role="status">The cart could not be shared.</span>
+      <a className="neema-action" href={href} target="_blank" rel="noopener noreferrer">Open WhatsApp without cart</a>
+    </>}
+  </>;
+}
 
 export default function Neema() {
   const [open, setOpen] = useState(false);
@@ -133,7 +165,6 @@ export default function Neema() {
             sessionId: sid.current || "anon",
             locale: typeof navigator !== "undefined" ? navigator.language : undefined,
             pageContext,
-            cartToken: cart.token || undefined,
             currency,
           }),
         });
@@ -153,7 +184,7 @@ export default function Neema() {
         setLoading(false);
       }
     },
-    [messages, loading, pageContext, cart.token, currency],
+    [messages, loading, pageContext, currency],
   );
 
   const setField = useCallback((i: number, id: string, val: string) => {
@@ -274,7 +305,7 @@ export default function Neema() {
                       const label = a.label;
                       // External handoff — always an absolute wa.me URL, opened in a new tab.
                       if (a.type === "whatsapp" || a.type === "request_quote") {
-                        return <a className="neema-action" key={j} href={waHref(a.value)} target="_blank" rel="noopener noreferrer">{label}</a>;
+                        return <WhatsAppHandoff key={j} href={waHref(a.value)} label={label} />;
                       }
                       // The closer: one-tap add to cart. Ready-made items drop straight into
                       // the cart (drawer opens); made-to-order routes to the product page so

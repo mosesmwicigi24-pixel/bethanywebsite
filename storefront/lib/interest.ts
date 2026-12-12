@@ -10,6 +10,8 @@
    guarded so a private-mode / storage-blocked browser still works.
    ============================================================ */
 
+import { SITE } from "./site";
+
 const TOKEN_KEY = "bh-cart-token";
 // Crockford base32 (no I/L/O/U — unambiguous when a human reads it off WhatsApp).
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -54,6 +56,37 @@ export function neemaSession(): string | undefined {
     return localStorage.getItem("bh-neema-sid") || undefined;
   } catch {
     return undefined;
+  }
+}
+
+export function whatsappCartHref(href: string, token: string): string | null {
+  try {
+    const url = new URL(href);
+    if (url.origin + url.pathname.replace(/\/$/, "") !== SITE.whatsapp
+        || !/^BH-[0-9A-Z]{8}$/.test(token)) return null;
+    const message = url.searchParams.get("text") || "Hello Bethany House! Can you help me finish my order?";
+    url.searchParams.set("text", `${message} Cart ${token}.`);
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+/** Await the same cart mirror for a handoff. A 200 response alone is not
+    proof that Hub saved an active cart under the requested code. */
+export async function saveInterestForHandoff(body: Record<string, unknown> & { token: string }): Promise<string | null> {
+  try {
+    const response = await fetch("/api/neema/cart", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(7_000),
+    });
+    if (!response.ok) return null;
+    const ack = await response.json();
+    return ack?.ok === true && ack.resumable === true && ack.token === body.token ? body.token : null;
+  } catch {
+    return null;
   }
 }
 

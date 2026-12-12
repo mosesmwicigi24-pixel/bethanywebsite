@@ -108,5 +108,6 @@ export async function POST(request: Request): Promise<Response> {
     customer: cleanCustomer(body.customer),
     sourcePath: typeof body.sourcePath === "string" ? body.sourcePath.slice(0, 200) : undefined,
   });
-  return Response.json({ ok: Boolean(res), token });
+  const resumable = res?.status === "active_cart" || res?.status === "checkout_started";
+  return Response.json({ ok: Boolean(res), token: res?.token ?? token, resumable });
 }
