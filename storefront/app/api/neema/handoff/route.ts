@@ -1,8 +1,7 @@
 import { durableHandoffEnabled, verifiedCartCode, webSession } from "@/lib/neemaHandoffServer";
-import { SITE } from "@/lib/site";
+import { NEEMA_HANDOFF_WHATSAPP, websiteHandoffHref } from "@/lib/neemaHandoffMessage";
 
 const REFERENCE = /^ENQ-[0-9A-F]{16}$/;
-const PROOF = /^BHWEB-[a-f0-9]{32}\.[a-f0-9]{64}$/;
 const NO_STORE = { "Cache-Control": "no-store" };
 
 function fail(error: string, status: number) {
@@ -36,6 +35,7 @@ export async function POST(request: Request) {
         enquiry: body.enquiry,
         cart_code: cart,
         renew: body.renew === true,
+        short_code: true,
       }),
       cache: "no-store",
       signal: AbortSignal.timeout(8000),
@@ -45,19 +45,15 @@ export async function POST(request: Request) {
     const saved = await reply.json();
     if (!REFERENCE.test(saved?.reference)) return fail("We couldn’t verify the enquiry. Try again.", 503);
     if (saved.status === "linked") {
-      return Response.json({ reference: saved.reference, status: saved.status, href: SITE.whatsapp },
+      return Response.json({ reference: saved.reference, status: saved.status, href: NEEMA_HANDOFF_WHATSAPP },
         { headers: NO_STORE });
     }
-    if (saved.status !== "pending" || !PROOF.test(saved.proof) || Date.parse(saved.expires_at) <= Date.now()
-        || !Number.isFinite(Date.parse(saved.expires_at))) {
+    const href = websiteHandoffHref(saved.proof);
+    const expiresAt = Date.parse(saved.expires_at);
+    if (saved.status !== "pending" || !href || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
       return fail("We couldn’t prepare a WhatsApp link. Try again.", 503);
     }
-    const url = new URL(SITE.whatsapp);
-    const lines = ["Hello Bethany House! I’d like to continue my website enquiry.", saved.reference];
-    if (cart) lines.push(`Cart ${cart}.`);
-    lines.push(saved.proof);
-    url.searchParams.set("text", lines.join("\n"));
-    return Response.json({ reference: saved.reference, status: saved.status, href: url.href,
+    return Response.json({ reference: saved.reference, status: saved.status, href,
       expiresAt: saved.expires_at, cartSaved: Boolean(cart) }, { headers: NO_STORE });
   } catch {
     return fail("We couldn’t prepare a WhatsApp link. Try again.", 503);

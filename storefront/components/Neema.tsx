@@ -314,7 +314,7 @@ export default function Neema() {
                       if (a.type === "whatsapp" || a.type === "request_quote") {
                         if (durableHandoff && sid.current && enquiry) {
                           return <WebsiteHandoff key={j} sessionId={sid.current} enquiry={enquiry}
-                            label={label} fallbackHref={DEFAULT_WA} />;
+                            label={label} />;
                         }
                         return <WhatsAppHandoff key={j} href={waHref(a.value)} label={label} />;
                       }
@@ -370,7 +370,7 @@ export default function Neema() {
             {durableHandoff && sid.current && enquiry && !loading && !latestHasWhatsApp && (
               <div className="neema-turn assistant">
                 <WebsiteHandoff sessionId={sid.current} enquiry={enquiry}
-                  label="Continue on WhatsApp" fallbackHref={DEFAULT_WA} />
+                  label="Continue on WhatsApp" />
               </div>
             )}
             {loading && (

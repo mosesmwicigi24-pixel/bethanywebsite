@@ -16,6 +16,7 @@ process.env.NEXT_PUBLIC_HUB_API = 'https://example.invalid/api/v1';
 const { saveInterestForHandoff, whatsappCartHref } = require('../lib/interest.ts');
 const { upsertInterestCart } = require('../lib/hub.ts');
 const { SITE } = require('../lib/site.ts');
+const { NEEMA_HANDOFF_WHATSAPP, websiteHandoffHref } = require('../lib/neemaHandoffMessage.ts');
 const token = 'BH-LABTEST1';
 const items = [{slug:'test-item', quantity:2}];
 
@@ -57,4 +58,26 @@ test('Hub write response must identify the exact cart and give its status', asyn
   assert.equal(await upsertInterestCart(payload), null);
   request.mock.mockImplementation(async () => Response.json(null,{status:503}));
   assert.equal(await upsertInterestCart(payload), null);
+});
+
+test('website handoff goes to Neema with one code and no cart or internal reference', () => {
+  const short = 'EQ-K4M7-R9DX-2Q6H';
+  const url = new URL(websiteHandoffHref(short));
+  assert.equal(NEEMA_HANDOFF_WHATSAPP, 'https://wa.me/254785490805');
+  assert.equal(url.origin + url.pathname, NEEMA_HANDOFF_WHATSAPP);
+  const [greeting, code, ...rest] = url.searchParams.get('text').split('\n');
+  assert.match(greeting, /continue my website enquiry/);
+  assert.equal(code, short);
+  assert.deepEqual(rest, []);
+  assert.equal(websiteHandoffHref('EQ-K4M7-R9DX-2Q6'), null);
+  assert.equal(websiteHandoffHref('EQ-K4M7-R9DX-2Q6H\nextra'), null);
+  assert.equal(websiteHandoffHref(short + '\n'), null);
+  assert.equal(websiteHandoffHref('ENQ-0123456789ABCDEF'), null);
+});
+
+test('staggered rollout accepts a legacy proof and routes it to the same line', () => {
+  const legacy = 'BHWEB-' + 'a'.repeat(32) + '.' + 'b'.repeat(64);
+  const url = new URL(websiteHandoffHref(legacy));
+  assert.equal(url.pathname, '/254785490805');
+  assert.equal(url.searchParams.get('text').split('\n').at(-1), legacy);
 });
