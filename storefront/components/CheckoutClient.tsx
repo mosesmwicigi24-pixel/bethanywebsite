@@ -322,10 +322,11 @@ export default function CheckoutClient() {
               </label>
             )}
           </div>
-          <button className="pill pill-gold co-place" type="submit" disabled={unavailable || submitting || Boolean(duplicatePrompt)}>
-            {submitting ? "Please wait…" : unavailable ? "Price unavailable" : duplicatePrompt ? "Review the existing order" : quote ? `Place order · ${formatMoney(quote.total, quote.currency)}` : "Review current price"}
+          <button className="pill pill-gold co-place" type="submit" disabled={unavailable || submitting || Boolean(duplicatePrompt)}
+            style={duplicatePrompt ? { background: "#f1f2f4", color: "var(--muted)", boxShadow: "none", cursor: "not-allowed" } : undefined}>
+            {submitting ? "Please wait…" : unavailable ? "Price unavailable" : duplicatePrompt ? "Order paused for review" : quote ? `Place order · ${formatMoney(quote.total, quote.currency)}` : "Review current price"}
           </button>
-          {duplicatePrompt && (
+          {duplicatePrompt && quote && (
             <div className="co-summary" style={{ marginTop: 12, display: "grid", gap: 12 }}>
               <div role="alert">
                 <strong>There may already be a similar order.</strong>
@@ -333,7 +334,7 @@ export default function CheckoutClient() {
               </div>
               <Link className="pill pill-solid" href="/orders">Find my orders</Link>
               <button className="pill pill-ghost" type="button" disabled={unavailable || submitting}
-                onClick={() => void submitOrder(true)}>Place a separate order · {formatMoney(quote!.total, quote!.currency)}</button>
+                onClick={() => void submitOrder(true)}>Place a separate order · {formatMoney(quote.total, quote.currency)}</button>
             </div>
           )}
           {orderError && <p role="alert">{orderError}</p>}
