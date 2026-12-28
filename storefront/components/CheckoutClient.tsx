@@ -45,6 +45,7 @@ export default function CheckoutClient() {
   const [submitting, setSubmitting] = useState(false);
   const [orderError, setOrderError] = useState("");
   const [review, setReview] = useState<{ signature: string; quote: CheckoutQuote } | null>(null);
+  const [duplicate, setDuplicate] = useState<{ signature: string; requestId: string; token: string } | null>(null);
 
   // ── The hub's currency rule, read from the phone number ──────────────
   // +254 / 07xx / 01xx → Kenya → KES; other international prefix → USD.
@@ -76,6 +77,7 @@ export default function CheckoutClient() {
   // checks the token and current prices before accepting the order.
   const signature = JSON.stringify(draft);
   const quote = review?.signature === signature ? review.quote : null;
+  const duplicatePrompt = duplicate?.signature === signature && quote ? duplicate : null;
 
   // GA4 funnel: one begin_checkout per visit to a checkout that has items.
   const begun = useRef(false);
@@ -89,9 +91,8 @@ export default function CheckoutClient() {
     });
   }, [hydrated, items, currency, sub]);
 
-  const placeOrder = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (unavailable || submitting) return;
+  const submitOrder = async (confirmSeparate = false) => {
+    if (unavailable || submitting || (duplicatePrompt && !confirmSeparate)) return;
     if (!quote) {
       setSubmitting(true);
       setOrderError("");
@@ -111,7 +112,7 @@ export default function CheckoutClient() {
     // every current-version tab uses that same record to fence cart edits.
     let requestId: string;
     try {
-      requestId = crypto.randomUUID();
+      requestId = duplicatePrompt?.requestId ?? crypto.randomUUID();
       const claim = await coordinateCart((guard) => claimCoordinatedCheckout(localStorage, guard, generation, items, requestId));
       if (claim === "stale") { setOrderError("Your cart changed in another tab. Refresh before continuing."); return; }
       if (claim === "pending") { setOrderError("A previous order may have been placed. Please contact us before ordering again."); return; }
@@ -120,10 +121,15 @@ export default function CheckoutClient() {
       return;
     }
     setOrderError("");
-    const live = await submitOnlineOrder(draft, requestId, quote.token);
+    const live = await submitOnlineOrder(draft, requestId, quote.token, duplicatePrompt?.token);
     if (live.status !== "confirmed") {
-      if (live.status === "rejected" || live.status === "price_changed" || live.status === "measurement_sheet_changed" || live.status === "rate_limited") {
+      if (live.status === "rejected" || live.status === "price_changed" || live.status === "measurement_sheet_changed" || live.status === "rate_limited" || live.status === "duplicate_order") {
         await coordinateCart((guard) => clearCoordinatedCheckoutClaim(localStorage, guard, requestId));
+        if (live.status === "duplicate_order") {
+          setDuplicate({ signature, requestId, token: live.confirmationToken });
+          return;
+        }
+        setDuplicate(null);
         if (live.status === "price_changed") {
           setReview(null);
           setOrderError("The price or quote changed. Please review a new quote before placing your order.");
@@ -233,7 +239,7 @@ export default function CheckoutClient() {
   return (
     <main className="wrap">
       <Crumbs items={[{ label: "Home", href: "/" }, { label: "Cart" }, { label: "Checkout" }]} />
-      <form className="checkout" onSubmit={placeOrder}>
+      <form className="checkout" onSubmit={(e) => { e.preventDefault(); void submitOrder(); }}>
         <fieldset disabled={submitting} style={{ border: 0, padding: 0, margin: 0, display: "contents" }}>
         <div className="co-form">
           <h2 className="serif">Your details.</h2>
@@ -316,9 +322,21 @@ export default function CheckoutClient() {
               </label>
             )}
           </div>
-          <button className="pill pill-gold co-place" type="submit" disabled={unavailable || submitting}>
-            {submitting ? "Please wait…" : unavailable ? "Price unavailable" : quote ? `Place order · ${formatMoney(quote.total, quote.currency)}` : "Review current price"}
+          <button className="pill pill-gold co-place" type="submit" disabled={unavailable || submitting || Boolean(duplicatePrompt)}
+            style={duplicatePrompt ? { background: "#f1f2f4", color: "var(--muted)", boxShadow: "none", cursor: "not-allowed" } : undefined}>
+            {submitting ? "Please wait…" : unavailable ? "Price unavailable" : duplicatePrompt ? "Order paused for review" : quote ? `Place order · ${formatMoney(quote.total, quote.currency)}` : "Review current price"}
           </button>
+          {duplicatePrompt && quote && (
+            <div className="co-summary" style={{ marginTop: 12, display: "grid", gap: 12 }}>
+              <div role="alert">
+                <strong>There may already be a similar order.</strong>
+                <p>Find your existing order to check payment or request changes.</p>
+              </div>
+              <Link className="pill pill-solid" href="/orders">Find my orders</Link>
+              <button className="pill pill-ghost" type="button" disabled={unavailable || submitting}
+                onClick={() => void submitOrder(true)}>Place a separate order · {formatMoney(quote.total, quote.currency)}</button>
+            </div>
+          )}
           {orderError && <p role="alert">{orderError}</p>}
           <p className="muted-cap" style={{ marginTop: 12 }}>
             {quote ? "Review the current prices and total before placing your order. " : "Prices shown are estimates. Review the current price before placing your order. "}{unavailable && "An item needs a variant selection or a current price. Please update your cart or contact us. "}
