@@ -196,6 +196,25 @@ test('submission binds reviewed quote and reports price change without inventing
   assert.deepEqual(await submitOnlineOrder(draft,'attempt-1','opaque-signed-quote'),{status:'unknown'});
 });
 
+test('duplicate checkout needs an explicit confirmation on the same request', async () => {
+  const draft = {country_code:'KE',customer:{first_name:'A',last_name:'B',phone:'1'},checkout:{delivery_method:'pickup',payment_method:'card'},items:[{slug:'collar',variant_id:11,quantity:2}]};
+  const confirmationToken = '1798440000.' + 'a'.repeat(64);
+  global.fetch = async (_url, opts) => {
+    assert.equal(JSON.parse(opts.body).duplicate_confirmation, undefined);
+    return {ok:false,status:409,json:async()=>({code:'POSSIBLE_DUPLICATE_ORDER',confirmation_token:confirmationToken})};
+  };
+  assert.deepEqual(await submitOnlineOrder(draft,'attempt-1','quote'), {status:'duplicate_order',confirmationToken});
+  global.fetch = async (_url, opts) => {
+    const sent = JSON.parse(opts.body);
+    assert.equal(sent.client_request_id, 'attempt-1');
+    assert.equal(sent.duplicate_confirmation, confirmationToken);
+    return {ok:true,json:async()=>({order:{order_number:'BH-2',total_amount:'1000',currency_code:'KES'}})};
+  };
+  assert.equal((await submitOnlineOrder(draft,'attempt-1','quote',confirmationToken)).status, 'confirmed');
+  global.fetch = async () => ({ok:false,status:409,json:async()=>({code:'POSSIBLE_DUPLICATE_ORDER',confirmation_token:'bad'})});
+  assert.equal((await submitOnlineOrder(draft,'attempt-1','quote')).status,'unknown');
+});
+
 test('quote refuses missing authoritative product identity', async () => {
   const {previewOnlineOrder} = require('../lib/hub.ts');
   const draft = {country_code:'KE',customer:{first_name:'A',last_name:'B',phone:'1'},checkout:{delivery_method:'pickup',payment_method:'card'},items:[{slug:'collar',variant_id:11,quantity:2}]};

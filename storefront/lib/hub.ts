@@ -130,6 +130,7 @@ export type OrderSubmission =
   | { status: "rejected" }
   | { status: "price_changed" }
   | { status: "measurement_sheet_changed" }
+  | { status: "duplicate_order"; confirmationToken: string }
   | { status: "rate_limited"; retryAfterSeconds: number }
   | { status: "unknown" };
 
@@ -212,10 +213,11 @@ export async function previewOnlineOrder(draft: OnlineOrderDraft, onSheetChanged
   } catch { return null; }
 }
 
-export async function submitOnlineOrder(draft: OnlineOrderDraft, requestId: string, quoteToken?: string): Promise<OrderSubmission> {
+export async function submitOnlineOrder(draft: OnlineOrderDraft, requestId: string, quoteToken?: string, duplicateConfirmation?: string): Promise<OrderSubmission> {
   if (!HUB) return { status: "rejected" };
   try {
-    const body = { ...orderPayload(draft), client_request_id: requestId, ...(quoteToken ? { quote_token: quoteToken } : {}) };
+    const body = { ...orderPayload(draft), client_request_id: requestId, ...(quoteToken ? { quote_token: quoteToken } : {}),
+      ...(duplicateConfirmation ? { duplicate_confirmation: duplicateConfirmation } : {}) };
     const r = await fetch(`${HUB}/storefront/orders`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -225,6 +227,11 @@ export async function submitOnlineOrder(draft: OnlineOrderDraft, requestId: stri
       if (r.status === 409) {
         const data = await r.json().catch(() => null);
         if (data?.code === "MEASUREMENT_SHEET_CHANGED") return { status: "measurement_sheet_changed" };
+        if (data?.code === "POSSIBLE_DUPLICATE_ORDER" && typeof data.confirmation_token === "string"
+            && /^\d{1,12}\.[a-f0-9]{64}$/.test(data.confirmation_token)) {
+          return { status: "duplicate_order", confirmationToken: data.confirmation_token };
+        }
+        if (data?.code === "REQUEST_ID_CONFLICT") return { status: "rejected" };
       }
       // Only the Hub's explicitly identified pre-controller limiter proves
       // that this fresh submission was not processed. A generic 429 may come
