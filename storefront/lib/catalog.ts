@@ -59,7 +59,7 @@ interface HubVariant {
 async function hubGet<T>(path: string): Promise<T | null> {
   if (!HUB) return null;
   try {
-    const r = await fetch(`${HUB}${path}`, { next: { revalidate: REVALIDATE, tags: [CATALOG_TAG] }, headers: { Accept: "application/json" } });
+    const r = await fetch(`${HUB}${path}`, { next: { revalidate: REVALIDATE, tags: [CATALOG_TAG] }, headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15_000) });
     if (!r.ok) return null;
     return (await r.json()) as T;
   } catch {
@@ -263,7 +263,9 @@ function toVariantOption(hp: HubProduct, v: HubVariant): VariantOption {
   };
 }
 
-let _cache: { at: number; list: Product[] } | null = null;
+type CatalogSnapshot = { at: number; list: Product[]; enquiryOnly: Product[]; complete: boolean };
+let _cache: CatalogSnapshot | null = null;
+
 
 /** Drop the in-process memo below. Busting the fetch tag is not enough on its
     own: a warm server would keep answering from this memo for up to REVALIDATE
@@ -275,32 +277,40 @@ export function clearCatalogMemo(): void {
 
 /** Every published product from the hub, with variants expanded to their
     own independent products. Curated overlay applied by slug. */
-export async function getCatalog(): Promise<Product[]> {
-  // in-process memo so a single render doesn't refetch per component
-  if (_cache && Date.now() - _cache.at < REVALIDATE * 1000) return _cache.list;
+async function loadCatalog(requireComplete = false): Promise<CatalogSnapshot> {
+  // The shopping catalog keeps its existing fallback behavior. Indexing must
+  // distinguish an unavailable Hub from an authoritative empty catalog.
+  if (_cache && Date.now() - _cache.at < REVALIDATE * 1000) {
+    if (!requireComplete || _cache.complete) return _cache;
+  }
 
   // The hub pages its product list (it caps per_page, whatever is asked for),
   // so read every page: stopping at the first silently drops the rest of the
   // catalogue from the storefront — product pages, search and cart alike.
   type Page = { data: HubProduct[]; last_page?: number };
   const first = await hubGet<Page>("/products?per_page=200");
-  const pages = Math.min(first?.last_page ?? 1, MAX_PAGES);
+  const reportedPages = first?.last_page ?? 1;
+  const pages = Math.min(reportedPages, MAX_PAGES);
   const rest = await Promise.all(
     Array.from({ length: Math.max(0, pages - 1) }, (_, i) => hubGet<Page>(`/products?per_page=200&page=${i + 2}`)),
   );
   // A later page failing must not replace a whole catalogue with a partial
   // one: keep the last good list. (With none yet, serve what did load.)
-  if (rest.some((r) => !r) && _cache) return _cache.list;
-  const all = [first, ...rest].flatMap((r) => r?.data ?? []);
+  const completePages = Number.isInteger(reportedPages) && reportedPages >= 1 && reportedPages <= MAX_PAGES && [first, ...rest].every((r) => Array.isArray(r?.data));
+  if (!completePages && requireComplete) throw new Error("Hub catalogue pages unavailable");
+  if (rest.some((r) => !r) && _cache) return { ..._cache, complete: false };
+  const all = [first, ...rest].flatMap((r) => Array.isArray(r?.data) ? r.data : []);
   // Never surface archived products (the hub API already excludes them; explicit for safety).
   const hubProducts = all.filter((p) => p.status !== "archived");
-  if (!hubProducts.length) {
+  if (!hubProducts.length && !requireComplete) {
     // Hub unreachable — fall back to the curated set so the site still serves.
     // (De-duplicated: a product can sit under two keys while its slug is renamed.)
-    return [...new Set(Object.values(curated))] as Product[];
+    return { at: Date.now(), list: [...new Set(Object.values(curated))] as Product[], enquiryOnly: [], complete: false };
   }
 
   const out: Product[] = [];
+  const enquiryOnly: Product[] = [];
+  let completeVariants = true;
   const variableIds = hubProducts.filter((p) => p.product_type === "variable");
 
   // fetch variants for variable products in parallel
@@ -308,7 +318,8 @@ export async function getCatalog(): Promise<Product[]> {
   await Promise.all(
     variableIds.map(async (p) => {
       const v = await hubGet<{ data: HubVariant[] }>(`/products/${p.id}/variants`);
-      variantMap.set(p.id, (v?.data ?? []).filter((x) => x.is_active));
+      if (!Array.isArray(v?.data)) completeVariants = false;
+      else variantMap.set(p.id, v.data.filter((x) => x.is_active));
     }),
   );
 
@@ -316,7 +327,12 @@ export async function getCatalog(): Promise<Product[]> {
     const variants = variantMap.get(hp.id);
     // Never sell a variable parent without a concrete, priced selection.
     // A failed or empty variants response makes it unavailable until refresh.
-    if (hp.product_type === "variable" && !variants?.length) continue;
+    if (hp.product_type === "variable" && !variants?.length) {
+      // A published product with zero active variants is still a real page.
+      // Keep it out of the sellable catalog and expose it only for enquiries.
+      if (variants) enquiryOnly.push({ ...toProduct(hp), prices: {}, oldPrices: {}, price: 0, priceUsd: 0, oldPrice: undefined, oldPriceUsd: undefined, inStock: false, enquiryOnly: true });
+      continue;
+    }
     if (hp.product_type === "variable" && variants && variants.length) {
       // Parent product carries its variants, selectable in place on the PDP,
       // and shows the "from" (cheapest) price on the shop card.
@@ -358,12 +374,35 @@ export async function getCatalog(): Promise<Product[]> {
     }
   }
 
-  _cache = { at: Date.now(), list: out };
-  return out;
+  const complete = completePages && completeVariants;
+  if (requireComplete && !complete) throw new Error("Hub catalogue variants unavailable");
+  _cache = { at: Date.now(), list: out, enquiryOnly, complete };
+  return _cache;
+}
+
+export async function getCatalog(): Promise<Product[]> {
+  return (await loadCatalog()).list;
+}
+
+/** Public product pages and sitemap: require an authoritative snapshot, so an
+    outage never masquerades as a deleted product or a shrunken sitemap. */
+export async function getIndexableCatalog(): Promise<Product[]> {
+  const snapshot = await loadCatalog(true);
+  return [...snapshot.list, ...snapshot.enquiryOnly];
 }
 
 /** Resolve a storefront slug (simple product or "parent--v{id}" variant). */
 export async function getProductBySlug(slug: string): Promise<Product | null> {
   const all = await getCatalog();
   return all.find((p) => p.slug === slug) ?? null;
+}
+
+/** Established products remain available through the normal catalog fallback.
+    Only an unknown slug needs a complete snapshot before it can become a 404. */
+export async function getPublicProductBySlug(slug: string): Promise<Product | null> {
+  const snapshot = await loadCatalog();
+  const known = [...snapshot.list, ...snapshot.enquiryOnly].find((product) => product.slug === slug);
+  if (known) return known;
+  if (snapshot.complete) return null;
+  return (await getIndexableCatalog()).find((product) => product.slug === slug) ?? null;
 }

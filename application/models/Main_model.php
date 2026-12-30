@@ -120,7 +120,7 @@ class Main_model extends CI_Model{
         return $arrayMeta;
     }
 
-    function get_blog_article_meta($blog_article_reference_id){
+    function get_blog_article_meta($blog_article_reference_id, $blog = null){
         $globalMeta = $this->get_global_meta();
 
         $blog_meta_title = '';
@@ -128,14 +128,17 @@ class Main_model extends CI_Model{
         $blog_meta_keywords = '';
         $blog_meta_image = '';
 
-        $blog = $this->get_blog_article($blog_article_reference_id);
+        $blog = $blog === null ? $this->get_blog_article($blog_article_reference_id) : $blog;
 
         foreach ($blog as $row) {
             $blog_meta_title = $row->blog_article_title;
-            if ($row->seo_description == ''){
+            if (!empty($row->seo_description)){
                 $blog_meta_description = $row->seo_description;
+            } elseif (!empty($row->blog_article_content)) {
+                $plain = preg_replace('/\s+/u', ' ', strip_tags(html_entity_decode($row->blog_article_content, ENT_QUOTES, 'UTF-8')));
+                $blog_meta_description = mb_substr(trim($plain), 0, 160, 'UTF-8');
             }
-            if ($row->seo_keywords == ''){
+            if (!empty($row->seo_keywords)){
                 $blog_meta_keywords = $row->seo_keywords;
             }
             if ($row->thumb_image != '' && file_exists("./uploads/blog_article_cover_images/thumbs/" . $row->thumb_image)) {
@@ -907,14 +910,14 @@ class Main_model extends CI_Model{
 
     function get_blog_category($blog_category_reference_id){
         $this->db->from('blog_categories');
-        $this->db->where( array('blog_category_reference_id'=>$blog_category_reference_id));
+        $this->db->where( array('blog_category_reference_id'=>$blog_category_reference_id, 'is_deleted'=>0));
         return $this->db->get()->result();
     }
 
     function get_blog_article($blog_article_reference_id){
         $this->db->select('blog.*');
         $this->db->from('blog');
-        $this->db->where( array('blog.blog_article_reference_id'=>$blog_article_reference_id));
+        $this->db->where( array('blog.blog_article_reference_id'=>$blog_article_reference_id, 'blog.is_deleted'=>0, 'blog.is_published'=>1));
         return $this->db->get()->result();
     }
 

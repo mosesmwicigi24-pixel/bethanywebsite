@@ -13,7 +13,11 @@ import { ROOT_CATEGORIES, categoryHref, rootCategory, type RootCategory } from "
 // Self-referencing canonical: /shop previously inherited the layout's "/"
 // canonical, telling Google the whole catalogue duplicated the homepage.
 // Filtered views (?category=…) also canonicalise here, which is intended.
-export const metadata: Metadata = { title: "Shop", alternates: { canonical: "/shop" } };
+export async function generateMetadata({ searchParams }: { searchParams: Promise<Query> }): Promise<Metadata> {
+  const query = await searchParams;
+  const filtered = Object.keys(query).some((key) => ["category", "price", "avail", "sort", "search"].includes(key));
+  return { title: "Shop", alternates: { canonical: "/shop" }, ...(filtered ? { robots: { index: false, follow: true } } : {}) };
+}
 export const revalidate = 300; // ISR — catalog refreshes without a rebuild
 
 /* Every control on this page does something: each filter and sort order is a
@@ -137,10 +141,10 @@ export default async function Shop({ searchParams }: { searchParams: Promise<Que
           <b>{products.length}</b> {products.length === 1 ? "product" : "products"}
           {filtering && (
             <span className="chips">
-              {active && <Link className="fchip" href={shopHref({ ...now, category: undefined })} aria-label={`Remove filter: ${active}`}>{active} <i>×</i></Link>}
-              {band && <Link className="fchip" href={shopHref({ ...now, price: undefined })} aria-label={`Remove filter: ${band.label}`}>{band.label} <i>×</i></Link>}
-              {avail && <Link className="fchip" href={shopHref({ ...now, avail: undefined })} aria-label={`Remove filter: ${avail.label}`}>{avail.label} <i>×</i></Link>}
-              <Link className="fclear" href={shopHref({ sort: now.sort })}>Clear all</Link>
+              {active && <Link className="fchip" rel="nofollow" href={shopHref({ ...now, category: undefined })} aria-label={`Remove filter: ${active}`}>{active} <i>×</i></Link>}
+              {band && <Link className="fchip" rel="nofollow" href={shopHref({ ...now, price: undefined })} aria-label={`Remove filter: ${band.label}`}>{band.label} <i>×</i></Link>}
+              {avail && <Link className="fchip" rel="nofollow" href={shopHref({ ...now, avail: undefined })} aria-label={`Remove filter: ${avail.label}`}>{avail.label} <i>×</i></Link>}
+              <Link className="fclear" rel="nofollow" href={shopHref({ sort: now.sort })}>Clear all</Link>
             </span>
           )}
         </div>
@@ -154,12 +158,12 @@ export default async function Shop({ searchParams }: { searchParams: Promise<Que
           <div className="count">Shopping Options</div>
 
           <h4>Shop by Category</h4>
-          <Link className={`f-row cat-link${!active ? " active" : ""}`} href={shopHref({ ...now, category: undefined })}>
+          <Link className={`f-row cat-link${!active ? " active" : ""}`} rel="nofollow" href={shopHref({ ...now, category: undefined })}>
             <span className="cbox" /> All Products <span className="fcount">{all.length}</span>
           </Link>
           {roots.map((r) => (
             <Link className={`f-row cat-link${active === r ? " active" : ""}`} key={r}
-              href={shopHref({ ...now, category: active === r ? undefined : r })}>
+              rel="nofollow" href={shopHref({ ...now, category: active === r ? undefined : r })}>
               <span className="cbox" /> {r} <span className="fcount">{counts.get(r)}</span>
             </Link>
           ))}
@@ -170,7 +174,7 @@ export default async function Shop({ searchParams }: { searchParams: Promise<Que
             const on = band?.key === b.key;
             return (
               <Link className={`f-row cat-link${on ? " active" : ""}${n === 0 && !on ? " none" : ""}`} key={b.key}
-                href={shopHref({ ...now, price: on ? undefined : b.key })} aria-current={on ? "true" : undefined}>
+                rel="nofollow" href={shopHref({ ...now, price: on ? undefined : b.key })} aria-current={on ? "true" : undefined}>
                 <span className="cbox" /> {b.label} <span className="fcount">{n}</span>
               </Link>
             );
@@ -182,7 +186,7 @@ export default async function Shop({ searchParams }: { searchParams: Promise<Que
             const on = avail?.key === a.key;
             return (
               <Link className={`f-row cat-link${on ? " active" : ""}${n === 0 && !on ? " none" : ""}`} key={a.key}
-                href={shopHref({ ...now, avail: on ? undefined : a.key })} aria-current={on ? "true" : undefined}>
+                rel="nofollow" href={shopHref({ ...now, avail: on ? undefined : a.key })} aria-current={on ? "true" : undefined}>
                 <span className="cbox" /> {a.label} <span className="fcount">{n}</span>
               </Link>
             );
@@ -215,7 +219,7 @@ export default async function Shop({ searchParams }: { searchParams: Promise<Que
           {products.length === 0 && (
             <div className="shop-empty">
               <p>No products match those filters.</p>
-              <Link className="pill pill-solid" href={shopHref({ sort: now.sort })}>Clear filters</Link>
+              <Link className="pill pill-solid" rel="nofollow" href={shopHref({ sort: now.sort })}>Clear filters</Link>
             </div>
           )}
         </div>

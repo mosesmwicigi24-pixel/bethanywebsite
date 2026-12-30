@@ -574,13 +574,29 @@ class Home extends CI_Controller {
         $this->load->view('fe/includes/template',$data);
     }
 
+    function blog_sitemap() {
+        $articles = $this->main_model->get_blog_articles();
+        $urls = array(base_url('blog'));
+        foreach ($articles['records'] as $article) {
+            $urls[] = base_url('blog/' . rawurlencode($article->blog_article_reference_id));
+        }
+        $xml = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
+        foreach (array_unique($urls) as $url) {
+            $xml .= '<url><loc>' . htmlspecialchars($url, ENT_XML1 | ENT_QUOTES, 'UTF-8') . '</loc></url>';
+        }
+        $this->output->set_content_type('application/xml', 'utf-8')->set_output($xml . '</urlset>');
+    }
+
     function blog_article($blog_article_reference_id) {
 
-        $meta = $this->main_model->get_blog_article_meta($blog_article_reference_id);
+        $blog_article = $this->main_model->get_blog_article($blog_article_reference_id);
+        if (empty($blog_article)) {
+            show_404();
+        }
+        $meta = $this->main_model->get_blog_article_meta($blog_article_reference_id, $blog_article);
         $data['meta'] = $meta;
 
         $blog_article_title = '';
-        $blog_article = $this->main_model->get_blog_article($blog_article_reference_id);
 
         foreach($blog_article  as $row){
             $blog_article_title = $row->blog_article_title;
@@ -649,6 +665,9 @@ class Home extends CI_Controller {
 
         $blog_category_name = '';
         $blog_category = $this->main_model->get_blog_category($blog_category_reference_id);
+        if (empty($blog_category)) {
+            show_404();
+        }
 
         foreach($blog_category  as $row){
             $blog_category_name = $row->blog_category_name;

@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { getCatalog } from "@/lib/catalog";
+import { getIndexableCatalog } from "@/lib/catalog";
 import { CATEGORY_PAGES, rootCategory } from "@/lib/categories";
 import { GUIDES } from "@/lib/guides";
 import { SITE } from "@/lib/site";
@@ -9,10 +9,10 @@ import { abs } from "@/lib/seo";
    products are listed — variant deep-links canonicalise to their parent
    (see the product page's generateMetadata), so listing them would just
    invite duplicate-content crawling. Refreshes with the catalog because
-   getCatalog() fetches with ISR; no rebuild needed. */
-export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+   getIndexableCatalog() fetches with ISR; no rebuild needed. */
+async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = SITE.url;
-  const products = await getCatalog();
+  const products = await getIndexableCatalog();
 
   // lastModified only where a REAL timestamp exists (hub updated_at) —
   // Google uses accurate lastmod to schedule recrawls and ignores fake ones.
@@ -69,4 +69,30 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     })),
     ...productUrls,
   ];
+}
+
+// Dynamic route: a build without Hub access must never publish a partial sitemap.
+export const dynamic = "force-dynamic";
+const escapeXml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+
+export async function GET() {
+  try {
+    const entries = await sitemap();
+    const seen = new Set<string>();
+    const rows = entries.filter((entry) => {
+      if (seen.has(entry.url)) return false;
+      seen.add(entry.url);
+      return true;
+    }).map((entry) => {
+      const modified = entry.lastModified instanceof Date ? entry.lastModified.toISOString() : entry.lastModified;
+      const images = (entry.images ?? []).map((url) => `<image:image><image:loc>${escapeXml(url)}</image:loc></image:image>`).join("");
+      return `<url><loc>${escapeXml(entry.url)}</loc>${modified ? `<lastmod>${escapeXml(modified)}</lastmod>` : ""}${images}</url>`;
+    });
+    return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">${rows.join("")}</urlset>`, {
+      headers: { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=60, s-maxage=300" },
+    });
+  } catch (error) {
+    console.error("Sitemap catalogue unavailable", error);
+    return new Response("Sitemap temporarily unavailable", { status: 503, headers: { "Retry-After": "300", "Cache-Control": "no-store" } });
+  }
 }

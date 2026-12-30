@@ -68,6 +68,15 @@ jobs:
             cd /opt/bethanywebsite
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_ACTOR" --password-stdin
             docker compose pull
+            # Containers are replaced on deployment. Preserve their bounded
+            # stderr history (PHP/Next errors) with private host permissions.
+            install -d -m 0700 /opt/bethanywebsite/error-history
+            stamp=$(date -u +%Y%m%dT%H%M%SZ)
+            for service in bethanywebsite bethany_storefront; do
+              if docker inspect "$service" >/dev/null 2>&1; then
+                (umask 077; docker logs --since 72h --tail 10000 "$service" >/dev/null 2> "/opt/bethanywebsite/error-history/$stamp-$service.log")
+              fi
+            done
             docker compose up -d --remove-orphans
             docker image prune -f
             docker logout ghcr.io
@@ -75,6 +84,14 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_ACTOR: ${{ github.actor }}
           IMAGE_SHA: ${{ github.sha }}
+
+      - name: Verify public indexing routes after rollout
+        run: |
+          for attempt in 1 2 3; do
+            if python3 scripts/seo-smoke.py; then exit 0; fi
+            sleep 30
+          done
+          exit 1
 
       # Tell Bing (and every IndexNow participant) which pages changed, straight
       # after the roll-out. Bing's index feeds Copilot and is the most likely
