@@ -23,20 +23,34 @@ const nextConfig: NextConfig = {
       // Legacy-site URLs still in Google's index hard-404 today, discarding
       // rankings the old site earned. Forward them to their nearest live page.
       //
-      // Known legacy category slugs map to the real /category pages; any OTHER
-      // unknown /category/* address is caught by app/category/[slug]/page.tsx,
-      // which permanentRedirects it to /shop. (No catch-all here — config
-      // redirects run before routes and would shadow the live category pages.)
+      // Known legacy category slugs map to the real department pages.
+      // Unknown categories return 404.
       {
         source: "/category/clergy-vestments-fofem6",
         destination: "/category/clergy-vestments",
         permanent: true,
       },
 
-      // Dead legacy product slugs verified in Google's index (404 today).
-      // Extend this list from Search Console's "Not found (404)" report.
-      { source: "/product/alb-letmgph3a", destination: "/product/alb", permanent: true },
-      { source: "/product/altar-wine-2o92iheke", destination: "/product/altar-wine", permanent: true },
+      { source: "/category/wines-g2btz0", destination: "/category/communion-elements", permanent: true },
+      { source: "/category/bibles-fpsdxd", destination: "/category/bibles-devotionals", permanent: true },
+      { source: "/category/gifts-accessories-mf3av8", destination: "/category/church-gifts", permanent: true },
+      { source: "/category/children-bible-xo4oio", destination: "/category/bibles-devotionals", permanent: true },
+      { source: "/category/bread-and-hosts-4ghitl", destination: "/category/communion-elements", permanent: true },
+      { source: "/category/books-gifts-vwini8", destination: "/category/bibles-devotionals", permanent: true },
+      { source: "/category/wafers-hhxfe2", destination: "/category/communion-elements", permanent: true },
+      { source: "/category/clergy-accessories-ug0tfr", destination: "/category/clergy-vestments", permanent: true },
+      { source: "/category/communion-items-o2zok9", destination: "/category/communion-elements", permanent: true },
+      { source: "/category/gowns-akq27w", destination: "/category/clergy-vestments", permanent: true },
+      { source: "/category/trays-sd1nl3", destination: "/category/communion-elements", permanent: true },
+      { source: "/category/ring-dask2l", destination: "/guides/covenant-rings", permanent: true },
+      { source: "/category/shirts-phv4up", destination: "/category/clergy-vestments", permanent: true },
+      { source: "/category/silver-communion-wares-mtplqd", destination: "/category/communion-elements", permanent: true },
+      { source: "/category/silver-cup-holders-vs04wr", destination: "/category/communion-elements", permanent: true },
+      { source: "/category/gold-communion-wares-lelt5r", destination: "/category/communion-elements", permanent: true },
+      { source: "/category/tallit-a8xrya", destination: "/category/clergy-vestments", permanent: true },
+      { source: "/category/pectoral-cross-ownwdj", destination: "/category/clergy-vestments", permanent: true },
+      { source: "/category/re-usable-plastic-cups-5jpqc6", destination: "/category/communion-elements", permanent: true },
+      { source: "/return-policy", destination: "/policies/returns", permanent: true },
 
       // Legacy listing page still in Google's index (was 404ing away its equity).
       { source: "/new-arrivals", destination: "/shop", permanent: true },
@@ -67,17 +81,6 @@ const nextConfig: NextConfig = {
       { source: "/covenant-rings", destination: "/guides/covenant-rings", permanent: true },
       { source: "/covenant", destination: "/guides/covenant-rings", permanent: true },
 
-      // Overrides for hub slug-redirects that point at the wrong product —
-      // their hub records were reused for unrelated items, so the old slug
-      // now follows the record to an absurd destination (a Bible landing on
-      // a collar). Config redirects win over the dynamic resolver.
-      { source: "/product/preaching-gown-1", destination: "/product/preaching-gown-843glv9rc", permanent: true },
-      { source: "/product/anointing-oil-eliad-olive-oil-750ml", destination: "/product/eliad-anointing-oil", permanent: true },
-      // the-carry-along-bible returned to the live catalog (2026-09) — its
-      // legacy suffixed URLs now go to the product itself, and the base slug
-      // must NOT be redirected (that hid the live page: the Preaching Gown bug).
-      { source: "/product/the-carry-along-bible-9co393v3r", destination: "/product/the-carry-along-bible", permanent: true },
-      { source: "/product/the-carry-along-bible-9co393v3r--v:id", destination: "/product/the-carry-along-bible", permanent: true },
     ];
   },
 };

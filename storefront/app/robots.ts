@@ -33,7 +33,7 @@ export default function robots(): MetadataRoute.Robots {
       { userAgent: "*", ...access },
       { userAgent: AI_CRAWLERS, ...access },
     ],
-    sitemap: `${SITE.url}/sitemap.xml`,
+    sitemap: [`${SITE.url}/sitemap.xml`, `${SITE.url}/blog/sitemap.xml`],
     host: SITE.url,
   };
 }

@@ -82,3 +82,28 @@ vendor/bin/phpunit
 
 The suite uses in-memory fakes (`FakeAiClient`, `FakeTransport`) so it runs with no
 network and no API key. It also runs in CI on every PR (`.github/workflows/ci.yml`).
+
+### 2026-12-31 indexing reliability incident
+
+Search Console reported 531 excluded entries (130 indexed). The exported 176
+404 examples included 11 currently successful URLs, 93 current redirects, and
+72 current 404s. The public catalogue had 120 published products but three
+variable products had no active options: those product pages were omitted and
+returned 404. The shopping catalogue still excludes them; their public detail
+pages are enquiry-only and have no purchase controls or price offers.
+
+Nginx recorded 169 HTTP 500 responses over 24–28 December, including legacy
+blog routes and the article flagged by Google. The article now returns 200.
+The old container error logs were unavailable, so the historical underlying
+exception remains unknown. Future deploys retain bounded stderr archives in
+`/opt/bethanywebsite/error-history` (private permissions; do not publish).
+A daily public indexing workflow checks both sitemaps and their pages, and the
+same health script gates post-deployment IndexNow notification.
+
+Filtered `/shop` URLs remain functional but are noindex; missing blog and
+category routes return 404; historical product aliases redirect only when the
+published target exists. A cold catalogue outage returns 503 with Retry-After
+for sitemap requests, rather than publishing a partial catalogue. The blog
+sitemap is independently generated from published, nondeleted legacy articles.
+Genuine retired products and nonexistent media URLs retain truthful 404 status.
+The account and order utilities remain outside the search index.

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
-import { SLUG_REDIRECTS, resolveLegacySlug } from "@/lib/slug-redirects";
+import { resolveLegacySlug } from "@/lib/slug-redirects";
 import type { Metadata } from "next";
 import type { Product } from "@/lib/products";
 import Crumbs from "@/components/Crumbs";
@@ -19,7 +19,7 @@ import Img from "@/components/Img";
 import { boughtWith } from "@/lib/pairings";
 import { getInsights, hubSlug } from "@/lib/insights";
 import ProductStudio from "@/components/ProductStudio";
-import { getCatalog, getProductBySlug } from "@/lib/catalog";
+import { getCatalog, getIndexableCatalog, getPublicProductBySlug } from "@/lib/catalog";
 import { getSiteContent } from "@/lib/theme";
 import { getProductReviews } from "@/lib/hub";
 import { bySlug as curatedBySlug, isFlagshipSlug } from "@/lib/products";
@@ -49,8 +49,8 @@ export async function generateMetadata(
   { params }: { params: Promise<{ slug: string }> },
 ): Promise<Metadata> {
   const { slug } = await params;
-  const p = await getProductBySlug(slug);
-  if (!p) return { title: "Product" };
+  const p = await getPublicProductBySlug(slug);
+  if (!p) return { title: "Product not found", robots: { index: false } };
 
   // Variant deep-links canonicalise to their parent so variant, filter and
   // campaign URLs don't dilute the primary product page.
@@ -90,17 +90,30 @@ export default async function ProductPage(
   { params }: { params: Promise<{ slug: string }> },
 ) {
   const { slug } = await params;
-  // Old URL from before the slug cleanup → 301 to the canonical page.
-  if (SLUG_REDIRECTS[slug]) permanentRedirect(`/product/${SLUG_REDIRECTS[slug]}`);
-  const p = await getProductBySlug(slug);
+  const p = await getPublicProductBySlug(slug);
   if (!p) {
-    // Unknown slug: try the legacy patterns (junk 9-char suffixes, dead
-    // variant ids, duplicate counters) before giving up — the old site
-    // minted thousands of such URLs and Google still holds many.
-    const live = new Set((await getCatalog()).map((x) => x.slug));
-    const target = resolveLegacySlug(slug, (s) => live.has(s));
+    const live = new Set((await getIndexableCatalog()).map((product) => product.slug));
+    const target = resolveLegacySlug(slug, (candidate) => live.has(candidate));
     if (target) permanentRedirect(`/product/${target}`);
     notFound();
+  }
+
+  if (p.enquiryOnly) {
+    return (
+      <main className="wrap pdp-page">
+        <Crumbs items={[{ label: "Home", href: "/" }, { label: "Shop", href: "/shop" }, { label: p.name }]} />
+        <div className="pdp">
+          <Gallery images={p.gallery ?? [p.img]} video={p.video} name={p.name} />
+          <div className="buy">
+            <h1>{p.name}</h1>
+            <p>{p.short}</p>
+            <p>This product is currently available for enquiry. Contact us to confirm availability and options.</p>
+            <a className="pill pill-solid" href={`${SITE.whatsapp}?text=${encodeURIComponent(`Hello Bethany House, I would like to enquire about ${p.name}.`)}`}>Enquire on WhatsApp</a>
+            <Link className="pill" href={categoryHref(rootCategory(p.category))}>Browse related products</Link>
+          </div>
+        </div>
+      </main>
+    );
   }
 
   const catalog = await getCatalog();

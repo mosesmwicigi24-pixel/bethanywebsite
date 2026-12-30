@@ -48,6 +48,8 @@ export interface Product {
   variantAttributes?: Record<string, string>;
   /** on a PARENT product: its saved variants, selectable in place (Alibaba-style) */
   variants?: VariantOption[];
+  /** Published detail page only; no active selectable variants. */
+  enquiryOnly?: boolean;
   /** live stock signal from the hub */
   inStock?: boolean;
   /** hub: products.updated_at — feeds the sitemap's lastModified so Google

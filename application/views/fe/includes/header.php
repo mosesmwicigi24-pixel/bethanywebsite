@@ -10,8 +10,8 @@
                 <meta name="viewport" content="width=device-width, initial-scale=1.0">    
                 <meta name="format-detection" content="telephone=no">
                 <meta name="apple-mobile-web-app-capable" content="yes">
-                <meta name="robots" content="index, follow">
-	    <title h1 class="hero-h1">Bethany House - Kenya's Leading Supplier of Holy Communion Elements & Clergy Vestments</h1></title>
+                <meta name="robots" content="<?php echo preg_match('#^(account|affiliates|track|compare)(/|$)#', uri_string()) ? 'noindex, follow' : 'index, follow'; ?>">
+	    <title><?php echo htmlspecialchars(!empty($meta['title']) ? $meta['title'] : "Bethany House - Holy Communion Elements & Clergy Vestments", ENT_QUOTES, 'UTF-8'); ?></title>
 		<meta name="keywords" content=" Altar Wine, Bread Trays, Chalice Cups, Disposable Cups, Non-alcoholic Devai, Passover Bread, Reusable Plastic Cups, Cup Holders,Communion Hosts and Altar Bread, Altar Wine, Clergy Vestments, Preaching Gowns,Ordination Gowns, Cassocks,  Collars, Shirts, Vestments, Candles, Candle holders & accessories,Communion Trays, Church Accessories, Church Supplies, Clergy Apparel,   Clergy gowns, Holy Communion Ware, Bread plates, Communion bread, 
                 Communion cups. Communion Trays, Holy Communion supplies in Kenya based in Nairobi. we supply Holy Communion Elements, Holy Communion items, wine, Communion bread, Pastors gowns, clergy vestments and all church supplies."/>
                 <meta name="description" content="<?php 
@@ -36,7 +36,6 @@
                 <meta itemprop="name" content="<?php echo $meta['title']; ?>">
                 <meta itemprop="description" content="<?php echo $meta['description']; ?>">
                 <meta itemprop="image" content="<?php echo $meta['image']; ?>">
-                 <meta name="description" content="Find all your Holy Communion supplies in Nairobi, Kenya, including Altar Wine, Communion bread, chalice cups, disposable and reusable plastic cups. We provide a complete range of clergy vestments, preaching gowns, ordination gowns, cassocks, collars, and shirts, along with essential church accessories like candles, candle holders, and communion trays. From bread trays to communion cups and altar bread, we have everything for your church needs, including pastors gowns and Holy Communion ware."/>
                  
                  		<!-- Enhanced Schema.org Structured Data for SEO -->
                  				<script type="application/ld+json">
@@ -121,7 +120,6 @@
                 <meta property="og:image" content="<?php echo $meta['image']; ?>" />
                 <meta property="og:description" content="<?php echo $meta['description']; ?>" />
                 
-                <meta name="description" content="Discover a complete range of Holy Communion supplies in Nairobi, Kenya, including Altar Wine, Communion Bread, Chalice Cups, Disposable Cups, Non-Alcoholic Devai, Passover Bread, Reusable Plastic Cups, Cup Holders, Communion Hosts, Altar Bread, Bread Trays, and Bread Plates. We also provide Clergy Vestments, Preaching Gowns, Ordination Gowns, Cassocks, Collars, Shirts, Candles, Candle Holders, Communion Trays, and a variety of church accessories and supplies.From Clergy Apparel and Pastors Gowns to Holy Communion Ware, we have all your church needs covered."/>
             
                 <meta property="og:site_name" content="<?php echo $meta['title']; ?>" />
                 

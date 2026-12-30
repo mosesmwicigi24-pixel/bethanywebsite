@@ -70,6 +70,7 @@ $route['faqs'] = 'home/faqs';
 $route['contact-us'] = 'home/contact_us';
 
 $route['blog'] = 'home/blog';
+$route['blog/sitemap\.xml'] = 'home/blog_sitemap';
 $route['blog/category/(:any)'] = 'home/blog_category/$1';
 $route['blog/(:any)'] = 'home/blog_article/$1';
 

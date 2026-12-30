@@ -18,7 +18,7 @@
    The hub keeps its own mapping in product_slug_redirects (for API consumers
    + checkout); this map gives the storefront instant permanent redirects
    without a hub round-trip. Never map a slug that exists in the live catalog
-   — the page checks this map BEFORE the catalog, so such an entry kills the
+   — the resolver checks the catalog first, preserving the live
    product's own page (that bug hid the Preaching Gown until 2026-08-23). */
 
 export const SLUG_REDIRECTS: Record<string, string> = {
@@ -27,7 +27,7 @@ export const SLUG_REDIRECTS: Record<string, string> = {
   "200-pcs-of-bread": "communion-wafer-bread-200pcs",
   "canon-gown-catholic": "canon-gown",
   "princes-cassock": "white-princes-cassock",
-  "1000-pieces-of-bread": "communion-wafer-bread-500pcs",
+  "1000-pieces-of-bread": "holy-communion-bread-1000pcs",
   "biblia-yangu-kubwa-niipendayo-ocjn841jk": "biblia-yangu-kubwa-niipendayo",
   "canon-gown-m3bxruqjc": "canon-gown-catholic",
   "chalice-cup-medium-7im6k8ka4": "golden-chalice-cup-medium",
@@ -38,8 +38,8 @@ export const SLUG_REDIRECTS: Record<string, string> = {
   "custom-designed-dress-ml8fmkzql": "custom-designed-dress",
   "executive-water-bottle-xziqu3rfm": "executive-water-bottle",
   "glass-cups-yx9pkfqq5": "glass-cups",
-  "holy-communion-bread-500pcs-ku5ze5zfy": "holy-communion-bread-1000pcs",
-  "pectoral-cross-csmhij6r8": "pectoral-cross-gold",
+  "holy-communion-bread-500pcs-ku5ze5zfy": "communion-wafer-bread-500pcs",
+  "pectoral-cross-csmhij6r8": "pectoral-cross-1",
   "princes-cassock-blue": "white-princes-cassock",
   "ring-1": "bishops-ring",
   "silver-communion-cups-1": "silver-communion-cups",
@@ -85,7 +85,7 @@ export const SLUG_REDIRECTS: Record<string, string> = {
   "satin-clergy-shirt": "clergy-shirt",
   "clergy-shirt-straight-collar": "straight-collar-shirt",
   "collar-size-8": "straight-collar",
-  "pectoral-cross-large": "pectoral-cross-gold",
+  "pectoral-cross-large": "premium-pectoral-cross",
   "eliad-olive-oil-750ml": "eliad-anointing-oil",
   "anointing-oil-medium-bottle": "anointing-oil",
   "holy-communion-bread": "holy-communion-bread-1000pcs",
@@ -110,7 +110,8 @@ export const SLUG_REDIRECTS: Record<string, string> = {
   "communion-ware-deluxe": "golden-communion-tray",
   // Duplicate pectoral-cross records were removed from the hub (2026-10); the
   // bare slug still sits in Google's index.
-  "pectoral-cross": "pectoral-cross-gold",
+  "pectoral-cross": "pectoral-cross-1",
+  "pectoral-cross-gold": "pectoral-cross-1",
   "stackable-goden-bread-tray": "gold-bread-tray",
   "aluminium-cover": "aluminium-tray",
   "wooden-tray-bigger": "wooden-tray",
@@ -128,6 +129,14 @@ export const SLUG_REDIRECTS: Record<string, string> = {
   "offering-bag": "offering-basket",
   "bible-study-leather": "niv-application-bible",
   "rectangle-stainless-steel-communion-tray": "silver-communion-tray",
+  // December 2026 Search Console: names verified against the published Hub catalog.
+  "horn": "anointing-horn",
+  "golden-bread-tray": "gold-bread-tray",
+  "silver-tray-without-lid": "silver-communion-tray",
+  "barretta": "barret",
+  "niv-holy-bible": "niv-bible",
+  "nkjv-holy-bible": "new-king-james-version",
+
 };
 
 /** Renames still on their way from the hub. Unlike SLUG_REDIRECTS these are

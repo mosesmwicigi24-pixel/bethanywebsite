@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { permanentRedirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import Crumbs from "@/components/Crumbs";
 import JsonLd from "@/components/JsonLd";
 import Reveal from "@/components/Reveal";
@@ -28,7 +28,7 @@ export async function generateMetadata(
 ): Promise<Metadata> {
   const { slug } = await params;
   const def = categoryPage(slug);
-  if (!def) return {}; // the page itself will redirect
+  if (!def) return { title: "Category not found", robots: { index: false } };
   return {
     title: def.title,
     description: def.description,
@@ -47,11 +47,9 @@ export default async function CategoryPage(
 ) {
   const { slug } = await params;
   const def = categoryPage(slug);
-  // Unknown /category/* addresses are legacy-site leftovers (the old site's
-  // suffixed slugs, e.g. clergy-vestments-fofem6, minus the ones redirected
-  // explicitly in next.config.ts). Forward them permanently to the shop
-  // instead of 404ing away their remaining equity.
-  if (!def) permanentRedirect("/shop");
+  // Recognised legacy categories are redirected explicitly in next.config.ts.
+  // Arbitrary missing categories must return a real 404.
+  if (!def) notFound();
 
   const catalog = (await getCatalog()).filter((p) => !p.variantId);
   const products = catalog.filter((p) => rootCategory(p.category) === def.root);
