@@ -98,6 +98,7 @@ function WhatsAppHandoff({ href, label }: { href: string; label: string }) {
 
 export default function Neema() {
   const [durableHandoff, setDurableHandoff] = useState(false);
+  const [suppressAutomaticHandoff, setSuppressAutomaticHandoff] = useState(false);
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Msg[]>([WELCOME]);
   const [input, setInput] = useState("");
@@ -117,8 +118,19 @@ export default function Neema() {
   // Intent-aware context for the gateway — stable across renders so `send`'s
   // memo holds (a product page opens Neema already knowing the product).
   const pageContext = useMemo(() => {
-    const slug = pathname?.startsWith("/product/") ? decodeURIComponent(pathname.split("/")[2] ?? "") : undefined;
-    return { path: pathname ?? undefined, productSlug: slug, category: slug ? bySlug(slug)?.category : undefined };
+    let slug: string | undefined;
+    if (pathname?.startsWith("/product/")) {
+      try { slug = decodeURIComponent(pathname.split("/")[2] ?? ""); } catch { /* malformed path */ }
+      if (slug && !/^[A-Za-z0-9_-]{1,180}$/.test(slug)) slug = undefined;
+    }
+    // Variant deep links have a storefront-specific slug. Only forward the
+    // actual Hub parent and exact SKU when the existing catalogue identifies
+    // that variant. Never derive a SKU from the route or choose a sibling.
+    const pageProduct = slug ? bySlug(slug) : undefined;
+    const parent = pageProduct?.variantId && pageProduct.baseSlug ? bySlug(pageProduct.baseSlug) : undefined;
+    const variant = parent?.variants?.find(v => v.id === pageProduct?.variantId && v.slug === pageProduct?.slug);
+    return { path: pathname ?? undefined, productSlug: parent?.slug ?? slug,
+      variantSku: variant?.sku, category: pageProduct?.category };
   }, [pathname, bySlug]);
 
   // Stable per-visitor session id (also lets the gateway rate-limit + thread memory later).
@@ -159,6 +171,8 @@ export default function Neema() {
       setInput("");
       setLoading(true);
       try {
+        const candidate = new URLSearchParams(window.location.search).get("ref");
+        const ref = candidate && /^[A-Fa-f0-9]{6}$/.test(candidate) ? candidate : undefined;
         const res = await fetch("/api/neema", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -166,14 +180,18 @@ export default function Neema() {
             messages: next.filter((m) => !m.synthetic).map((m) => ({ role: m.role, content: m.content })).slice(-12),
             sessionId: sid.current || "anon",
             locale: typeof navigator !== "undefined" ? navigator.language : undefined,
-            pageContext,
+            pageContext: { ...pageContext, ref },
             currency,
           }),
         });
         if (!res.ok) throw new Error(String(res.status));
         const reply = (await res.json()) as NeemaReply & { durableHandoff?: boolean };
         setDurableHandoff(reply.durableHandoff === true);
-        setMessages((m) => [...m, { role: "assistant", content: reply.message, reply }]);
+        setSuppressAutomaticHandoff(Boolean(reply.display));
+        if (reply.display !== "silent") {
+          setMessages((m) => [...m, { role: "assistant", content: reply.message,
+            reply, synthetic: reply.display === "notice" }]);
+        }
       } catch {
         setMessages((m) => [
           ...m,
@@ -367,7 +385,7 @@ export default function Neema() {
               </div>
             ))}
 
-            {durableHandoff && sid.current && enquiry && !loading && !latestHasWhatsApp && (
+            {durableHandoff && sid.current && enquiry && !loading && !latestHasWhatsApp && !suppressAutomaticHandoff && (
               <div className="neema-turn assistant">
                 <WebsiteHandoff sessionId={sid.current} enquiry={enquiry}
                   label="Continue on WhatsApp" />

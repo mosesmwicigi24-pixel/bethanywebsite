@@ -5,6 +5,7 @@ import {
   classifyIntent,
   leadCaptureFor,
   scoreProducts,
+  publicProductContext,
   type ChatMessage,
   type NeemaAction,
   type NeemaCapture,
@@ -261,8 +262,8 @@ async function runToolLoop(cfg: ProviderCfg, req: NeemaRequest, toolsUsed: strin
    the shared neema-ai agent — the SAME brain as WhatsApp/Messenger/IG, with its
    own memory, tools, live-hub grounding and human takeover. We send only the
    latest user message + a stable session_id; the agent threads the rest and
-   shows the visitor in the dashboard inbox. On any error (or when unset) we fall
-   through to the storefront's own gateway below, so the widget never breaks. */
+   shows the visitor in the dashboard inbox. The independent storefront chain
+   is available if central chat is not configured or its request was not sent. */
 
 const AGENT_URL = process.env.NEEMA_AGENT_URL;
 const AGENT_KEY = process.env.NEEMA_AGENT_KEY;
@@ -362,26 +363,65 @@ function waHandoff(products: { slug: string }[], catalog: Product[]): string {
     : "Hello Bethany House! I'd like some help placing an order.";
 }
 
+/** Only failures before fetch starts may enter the independent model chain. */
+class AgentNotSent extends Error {}
+
+function centralUnavailable(): NeemaReply {
+  return normalize({
+    message: "I couldn't confirm a reply just now. You can continue here or contact our team on WhatsApp.",
+    actions: [{ type: "whatsapp", label: "Chat on WhatsApp", value: waLink("Hello Bethany House") }],
+    handoff: { required: true, reason: "Reply could not be confirmed" },
+  }, false, "notice");
+}
+
 async function runAgent(req: NeemaRequest, visitorId?: string): Promise<NeemaReply> {
   const lastUser = [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
-  const sessionId = req.sessionId || "anon";
-  const scoped = durableHandoffEnabled() ? await webSession(sessionId) : sessionId;
-  const r = await fetch(AGENT_URL as string, {
+  let target: URL;
+  let scoped: string;
+  try {
+    target = new URL(AGENT_URL as string);
+    if (!["http:", "https:"].includes(target.protocol) || target.username || target.password)
+      throw new Error("Invalid central gateway URL");
+    const sessionId = req.sessionId || "anon";
+    scoped = durableHandoffEnabled() ? await webSession(sessionId) : sessionId;
+  } catch {
+    throw new AgentNotSent("Central request could not be prepared");
+  }
+  const r = await fetch(target, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Storefront-Key": AGENT_KEY as string },
-    body: JSON.stringify({ session_id: scoped, message: lastUser, visitor_id: visitorId }),
+    body: JSON.stringify({
+      session_id: scoped, message: lastUser, visitor_id: visitorId,
+      ...publicProductContext(req.pageContext),
+    }),
     signal: AbortSignal.timeout(30_000),
+    redirect: "error",
   });
   if (!r.ok) throw new Error(`agent ${r.status}`);
   const data = (await r.json()) as {
-    reply?: string; handled_by?: string;
+    reply?: unknown; handled_by?: unknown;
     products?: unknown; actions?: unknown; quick_replies?: unknown;
   };
-  const rawReply = String(data.reply ?? "").trim();
-  if (!rawReply) throw new Error("agent empty reply");
-  // Strip off-site links so the chat keeps the customer here; never blank the message.
-  const reply = cleanReply(rawReply) || "Welcome to Bethany House! Here are a few of our items — tell me exactly what you need and I'll help you order.";
+  if (!data || typeof data.reply !== "string")
+    throw new Error("Invalid central reply");
+  const rawReply = data.reply.trim();
   const human = data.handled_by === "human";
+  if (human) {
+    return normalize({
+      message: rawReply || "A member of our team is reviewing your enquiry.",
+      confidence: 0.95,
+      handoff: { required: true, reason: "A team member is replying" },
+    }, true, rawReply ? "human" : "notice");
+  }
+  // The central agent deliberately suppresses some turns (e.g. opt-outs,
+  // acknowledgements). Respect silence and never start another model.
+  if (!rawReply) {
+    if (data.handled_by === "ai") return normalize({}, true, "silent");
+    throw new Error("Empty central reply without a disposition");
+  }
+  // Strip off-site links from AI prose where possible. A link-only answer
+  // remains the real central response instead of a fabricated welcome.
+  const reply = cleanReply(rawReply) || rawReply;
 
   // The agent's own product cards win when present (in production the neema-ai
   // brain already returns them). Text-only reply → we rebuild the cards ourselves,
@@ -413,7 +453,7 @@ async function runAgent(req: NeemaRequest, visitorId?: string): Promise<NeemaRep
       products,
       questions: Array.isArray(data.quick_replies) ? data.quick_replies : [],
       actions,
-      handoff: { required: human, reason: human ? "A team member is replying" : undefined },
+      handoff: { required: false },
     },
     true,
   );
@@ -559,14 +599,15 @@ function isCapture(v: unknown): v is NeemaCapture {
   return Boolean(v && typeof v === "object" && Array.isArray((v as NeemaCapture).fields) && (v as NeemaCapture).fields.length > 0);
 }
 
-function normalize(raw: Record<string, unknown>, grounded: boolean): NeemaReply {
+function normalize(raw: Record<string, unknown>, grounded: boolean, display?: NeemaReply["display"]): NeemaReply {
   const asArr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
   const intent = INTENTS.includes(raw.intent as NeemaIntent) ? (raw.intent as NeemaIntent) : "other";
   const readiness = ["low", "medium", "high"].includes(raw.readiness as string) ? (raw.readiness as "low" | "medium" | "high") : "low";
   const handoff = (raw.handoff && typeof raw.handoff === "object" ? raw.handoff : {}) as { required?: unknown; reason?: unknown };
   return {
     intent,
-    message: String(raw.message ?? "").slice(0, 1200) || "How can I help you today?",
+    message: display === "silent" ? "" : String(raw.message ?? "").slice(0, 1200) || "How can I help you today?",
+    ...(display ? { display } : {}),
     confidence: typeof raw.confidence === "number" ? Math.max(0, Math.min(1, raw.confidence)) : grounded ? 0.8 : 0.6,
     products: asArr<{ slug?: unknown; reason?: unknown }>(raw.products)
       .filter((p) => typeof p?.slug === "string")
@@ -704,10 +745,19 @@ export async function POST(request: Request): Promise<Response> {
         reply = await runAgent(req, visitorId);
         mode = "agent";
       } catch (err) {
-        console.error("[neema] agent failed, falling back to storefront gateway:", err instanceof Error ? err.message : err);
-        const res = await runChain(req, toolsUsed);
-        reply = res.reply;
-        mode = res.mode;
+        if (err instanceof AgentNotSent) {
+          console.error("[neema] central request never sent; using storefront gateway");
+          const res = await runChain(req, toolsUsed);
+          reply = res.reply;
+          mode = res.mode;
+        } else {
+          // A timeout, transport failure, bad response or server error may
+          // follow a processed turn. Do not pay for a second answer or risk
+          // a duplicate customer-facing action.
+          console.error("[neema] central outcome unconfirmed:", err instanceof Error ? err.message : err);
+          reply = centralUnavailable();
+          mode = "agent_unconfirmed";
+        }
       }
     } else {
       const res = await runChain(req, toolsUsed);

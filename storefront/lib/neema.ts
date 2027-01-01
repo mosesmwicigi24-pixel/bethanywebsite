@@ -31,7 +31,24 @@ export interface ChatMessage {
 export interface PageContext {
   path?: string;
   productSlug?: string;
+  variantSku?: string;
+  ref?: string;
   category?: string;
+}
+
+/** Public product evidence only. Never treat a shareable link as a visitor,
+    session, cart, or authentication credential. */
+export function publicProductContext(ctx?: PageContext): {
+  product_slug?: string; variant_sku?: string; ref?: string;
+} {
+  const slug = typeof ctx?.productSlug === "string" && /^[A-Za-z0-9_-]{1,180}$/.test(ctx.productSlug)
+    ? ctx.productSlug : undefined;
+  const variant = slug && typeof ctx?.variantSku === "string" && /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/.test(ctx.variantSku)
+    ? ctx.variantSku : undefined;
+  const ref = typeof ctx?.ref === "string" && /^[A-Fa-f0-9]{6}$/.test(ctx.ref)
+    ? ctx.ref.toUpperCase() : undefined;
+  return { ...(slug ? { product_slug: slug } : {}), ...(variant ? { variant_sku: variant } : {}),
+    ...(ref ? { ref } : {}) };
 }
 
 export interface NeemaRequest {
@@ -91,6 +108,9 @@ export interface NeemaCapture {
 export interface NeemaReply {
   intent: NeemaIntent;
   message: string;
+  /** Silent means no reply bubble. Notice is a gateway status, not a chat turn.
+      Human means a staff reply that should not trigger automatic handoff offers. */
+  display?: "silent" | "notice" | "human";
   confidence: number; // 0..1 — below threshold ⇒ offer handoff
   products: NeemaProductRef[];
   questions: NeemaQuestion[];
